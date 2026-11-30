@@ -1,5 +1,5 @@
 import { agregarArchivo } from './archivosLocales';
-import { ErrorApi, solicitar, type EnvioDiferido } from './cliente';
+import { solicitar, type EnvioDiferido } from './cliente';
 import { equipoEnEjecucionLocal } from './estadoLocal';
 import { entorno } from '@/config/entorno';
 import { conRespaldo, type ConRespaldo } from './respaldo';
@@ -16,8 +16,7 @@ import type { Ubicacion } from './ruta';
 
 export type CodigoEvidencia = 'placa' | 'inicial' | 'encendido' | 'desmontaje' | 'abierto' | 'prueba' | 'final' | 'informe' | 'qr' | 'adicional';
 
-/** Fotos adicionales: extras opcionales del servicio (hasta 20 por equipo). No cuentan en las 9, no pasan por la IA y no bloquean "Guardar y volver". */
-export const MAX_FOTOS_ADICIONALES = 20;
+// Fotos adicionales: extras opcionales del servicio, SIN tope por equipo. No cuentan en las 9, no pasan por la IA y no bloquean "Guardar y volver".
 
 export interface FotoAdicional {
   idEvidencia: number;
@@ -252,7 +251,6 @@ const mockEvidencias = {
   async capturar(_idOs: number, _idOsEquipo: number, c: CapturaEvidencia): Promise<ResultadoEvidencia> {
     if (c.codigo === 'adicional') {
       await esperar(400);
-      if (adicionalesDemo.length >= MAX_FOTOS_ADICIONALES) throw new ErrorApi(`Un equipo admite hasta ${MAX_FOTOS_ADICIONALES} fotos adicionales. Quita alguna para agregar otra.`, 200, 1);
       const idAd = siguienteId++;
       adicionalesDemo.push({ idEvidencia: idAd, numero: (adicionalesDemo.at(-1)?.numero ?? 0) + 1, capturadaEn: c.capturadoEn });
       return { idEvidencia: idAd, estado: 'omitida', motivoRechazo: null, intento: 1, coincide: null, numeroRq: 'RQ-000245', datosIa: null, mensaje: 'Foto adicional guardada.' };

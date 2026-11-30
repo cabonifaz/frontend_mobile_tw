@@ -306,7 +306,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
   const lista = await capturasPendientes(idUsuario);
   if (entorno.usarMock) return { ...resumen, pendientes: lista.length };
 
-  // Primero las bajas de fotos adicionales (liberan lugar del tope de 20 antes de enviar las nuevas)
+  // Primero las bajas de fotos adicionales y después las capturas nuevas
   for (const b of (await leerBajas()).filter((x) => x.idUsuario === idUsuario)) {
     try {
       await quitarFotoAdicional(token, b.idOs, b.idOsEquipo, b.idEvidencia);

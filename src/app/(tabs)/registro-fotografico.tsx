@@ -5,7 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
-import { MAX_FOTOS_ADICIONALES, capturarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
+import { capturarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
 import { descartarCapturaPendiente, guardarCapturaPendiente, programarBajaAdicional, puedeGuardarSinConexion, puedeProgramarBaja, sincronizarEvidencias, type CapturaPendiente } from '@/api/colaEvidencias';
 import { evaluarQrLocal } from '@/utilidades/qrEquipo';
 import { horaRespaldo } from '@/api/respaldo';
@@ -24,7 +24,6 @@ import {
   EVIDENCIA_ADICIONAL,
   estaCompleta,
   etiquetaEvidencia,
-  puedeAgregarAdicional,
   siguientePagina,
   textoAdicionales,
   textoAvance,
@@ -468,7 +467,7 @@ function TarjetaEvidencia(props: {
   );
 }
 
-/** «Fotos adicionales»: extras opcionales del servicio (hasta 20). No pasan por la IA, no cuentan en "N de 9 completas" y no bloquean "Guardar y volver". */
+/** «Fotos adicionales»: extras opcionales del servicio (sin tope). No pasan por la IA, no cuentan en "N de 9 completas" y no bloquean "Guardar y volver". */
 function SeccionAdicionales(props: {
   fotos: FotoAdicional[];
   /** Fotos adicionales guardadas en el teléfono esperando señal (se pueden descartar). */
@@ -481,7 +480,6 @@ function SeccionAdicionales(props: {
   onQuitar: (f: FotoAdicional) => void;
 }) {
   const enCola = props.cola.length;
-  const puede = puedeAgregarAdicional(props.fotos.length, enCola, MAX_FOTOS_ADICIONALES);
   return (
     <View style={estilos.adicionales} testID="fotos-adicionales">
       <View style={estilos.adicionalesCabecera}>
@@ -491,7 +489,7 @@ function SeccionAdicionales(props: {
         </View>
       </View>
       <Text style={estilos.descripcion}>Fotos extra del servicio. No cuentan en las 9 evidencias ni las revisa la IA.</Text>
-      <Text style={estilos.adicionalesContador}>{textoAdicionales(props.fotos.length, enCola, MAX_FOTOS_ADICIONALES)}</Text>
+      <Text style={estilos.adicionalesContador}>{textoAdicionales(props.fotos.length, enCola)}</Text>
 
       {(props.fotos.length > 0 || enCola > 0) && (
         <View style={estilos.adicionalesRejilla}>
@@ -538,14 +536,12 @@ function SeccionAdicionales(props: {
 
       <Pressable
         onPress={props.onAgregar}
-        disabled={!puede}
-        style={[estilos.adicionalBoton, !puede && { opacity: 0.5 }]}
+        style={estilos.adicionalBoton}
         accessibilityRole="button"
-        accessibilityState={{ disabled: !puede }}
         testID="agregar-adicional"
       >
         <Ionicons name="camera-outline" size={22} color={colores.primario} />
-        <Text style={estilos.adicionalBotonTexto}>{puede ? 'Agregar foto adicional' : `Máximo ${MAX_FOTOS_ADICIONALES} fotos`}</Text>
+        <Text style={estilos.adicionalBotonTexto}>Agregar foto adicional</Text>
       </Pressable>
     </View>
   );

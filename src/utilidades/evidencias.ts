@@ -155,14 +155,12 @@ export const EVIDENCIA_ADICIONAL: Evidencia = {
   tieneCuadro: false,
 };
 
-/** "3 de 20" (suman las que esperan señal), con "· 1 esperando señal" si las hay. */
-export function textoAdicionales(subidas: number, enCola: number, max: number): string {
-  const base = `${subidas + enCola} de ${max}`;
+/** "3 fotos" (suman las que esperan señal), con "· 1 esperando señal" si las hay. Las fotos adicionales no tienen tope. */
+export function textoAdicionales(subidas: number, enCola: number): string {
+  const total = subidas + enCola;
+  const base = total === 1 ? '1 foto' : `${total} fotos`;
   return enCola > 0 ? `${base} · ${enCola} esperando señal` : base;
 }
-
-/** ¿Se pueden tomar más fotos adicionales? (cuentan las ya subidas y las que esperan señal) */
-export const puedeAgregarAdicional = (subidas: number, enCola: number, max: number): boolean => subidas + enCola < max;
 
 /** Título de la cabecera: "SERVICIO: MC · Báscula Camionera #01". */
 export function tituloServicio(c: Pick<CabeceraEvidencias, 'servicioSigla' | 'nombre' | 'numero'>): string {
