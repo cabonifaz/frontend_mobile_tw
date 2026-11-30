@@ -6,14 +6,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { MAX_FOTOS_ADICIONALES, capturarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
-import { guardarCapturaPendiente, puedeGuardarSinConexion, sincronizarEvidencias } from '@/api/colaEvidencias';
+import { descartarCapturaPendiente, guardarCapturaPendiente, programarBajaAdicional, puedeGuardarSinConexion, puedeProgramarBaja, sincronizarEvidencias, type CapturaPendiente } from '@/api/colaEvidencias';
 import { evaluarQrLocal } from '@/utilidades/qrEquipo';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { CamaraApp } from '@/componentes/CamaraApp';
 import { CapturaEvidencia } from '@/componentes/CapturaEvidencia';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
-import { useCapturasPendientes } from '@/hooks/useCapturasPendientes';
+import { useBajasAdicionales, useCapturasPendientes } from '@/hooks/useCapturasPendientes';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
@@ -79,6 +79,8 @@ export default function PantallaRegistroFotografico() {
   // Tomas guardadas en el teléfono sin señal: esperan a la IA y no cuentan como completas
   const pendientes = useCapturasPendientes(usuario?.idUsuario, idOs, idOsEquipo);
   const enCola = new Set(pendientes.map((p) => p.codigo as string));
+  // Fotos adicionales que el técnico quitó sin señal: se ocultan y la baja se envía sola al volver la conexión
+  const bajas = useBajasAdicionales(usuario?.idUsuario, idOs, idOsEquipo);
   const [enviando, setEnviando] = useState(false);
   const anteriores = useRef(0);
   useEffect(() => {
@@ -150,11 +152,18 @@ export default function PantallaRegistroFotografico() {
           void (async () => {
             if (!sesion || !c) return;
             setMensaje(null);
+            const dejarPedida = async () => {
+              await programarBajaAdicional({ idUsuario: sesion.usuario.idUsuario, idOs: c.idOs, idOsEquipo: c.idOsEquipo, idEvidencia: f.idEvidencia });
+              setMensaje({ tipo: 'info', texto: `Foto adicional ${f.numero} quitada en el teléfono. Se quita del servicio al volver la señal.` });
+            };
             try {
+              // Sin señal (se ve lo último guardado) no se intenta: la baja queda pedida y se envía sola
+              if (datos?.sinConexion && puedeProgramarBaja()) return await dejarPedida();
               await quitarFotoAdicional(sesion.token, c.idOs, c.idOsEquipo, f.idEvidencia);
               await recargar();
               setPanel(null);
             } catch (e) {
+              if (e instanceof ErrorApi && e.estadoHttp === 0 && puedeProgramarBaja()) return await dejarPedida();
               setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo quitar la foto.' });
             }
           })();
@@ -332,8 +341,9 @@ export default function PantallaRegistroFotografico() {
             </View>
 
             <SeccionAdicionales
-              fotos={actual.adicionales ?? []}
-              enCola={pendientes.filter((p) => p.codigo === 'adicional').length}
+              fotos={(actual.adicionales ?? []).filter((a) => !bajas.includes(a.idEvidencia))}
+              cola={pendientes.filter((p) => p.codigo === 'adicional')}
+              onDescartarCola={(p) => void descartarCapturaPendiente(p.idLocal)}
               idOs={c.idOs}
               idOsEquipo={c.idOsEquipo}
               token={token}
@@ -461,15 +471,17 @@ function TarjetaEvidencia(props: {
 /** «Fotos adicionales»: extras opcionales del servicio (hasta 20). No pasan por la IA, no cuentan en "N de 9 completas" y no bloquean "Guardar y volver". */
 function SeccionAdicionales(props: {
   fotos: FotoAdicional[];
-  /** Fotos adicionales guardadas en el teléfono esperando señal. */
-  enCola: number;
+  /** Fotos adicionales guardadas en el teléfono esperando señal (se pueden descartar). */
+  cola: CapturaPendiente[];
+  onDescartarCola: (p: CapturaPendiente) => void;
   idOs: number;
   idOsEquipo: number;
   token: string;
   onAgregar: () => void;
   onQuitar: (f: FotoAdicional) => void;
 }) {
-  const puede = puedeAgregarAdicional(props.fotos.length, props.enCola, MAX_FOTOS_ADICIONALES);
+  const enCola = props.cola.length;
+  const puede = puedeAgregarAdicional(props.fotos.length, enCola, MAX_FOTOS_ADICIONALES);
   return (
     <View style={estilos.adicionales} testID="fotos-adicionales">
       <View style={estilos.adicionalesCabecera}>
@@ -479,9 +491,9 @@ function SeccionAdicionales(props: {
         </View>
       </View>
       <Text style={estilos.descripcion}>Fotos extra del servicio. No cuentan en las 9 evidencias ni las revisa la IA.</Text>
-      <Text style={estilos.adicionalesContador}>{textoAdicionales(props.fotos.length, props.enCola, MAX_FOTOS_ADICIONALES)}</Text>
+      <Text style={estilos.adicionalesContador}>{textoAdicionales(props.fotos.length, enCola, MAX_FOTOS_ADICIONALES)}</Text>
 
-      {(props.fotos.length > 0 || props.enCola > 0) && (
+      {(props.fotos.length > 0 || enCola > 0) && (
         <View style={estilos.adicionalesRejilla}>
           {props.fotos.map((f) => (
             <View key={f.idEvidencia} style={estilos.adicionalMiniatura} testID={`adicional-${f.numero}`}>
@@ -506,10 +518,19 @@ function SeccionAdicionales(props: {
               </Pressable>
             </View>
           ))}
-          {Array.from({ length: props.enCola }, (_, i) => (
-            <View key={`cola-${i}`} style={[estilos.adicionalMiniatura, estilos.miniaturaVacia]}>
+          {props.cola.map((p) => (
+            <View key={p.idLocal} style={[estilos.adicionalMiniatura, estilos.miniaturaVacia]}>
               <Ionicons name="cloud-upload-outline" size={24} color={colores.azulTexto} />
               <Text style={estilos.nuevaEnCola}>En cola</Text>
+              <Pressable
+                onPress={() => props.onDescartarCola(p)}
+                hitSlop={8}
+                style={estilos.adicionalQuitar}
+                accessibilityRole="button"
+                accessibilityLabel="Descartar la foto adicional en cola"
+              >
+                <Ionicons name="close" size={16} color={colores.blanco} />
+              </Pressable>
             </View>
           ))}
         </View>

@@ -4,7 +4,7 @@ import { INTENTOS_MAXIMOS, clasificarFallo } from '@/utilidades/demoras';
 import { sistemaArchivos } from './archivosLocales';
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
-import { capturarEvidencia, type CodigoEvidencia } from './evidencias';
+import { capturarEvidencia, quitarFotoAdicional, type CodigoEvidencia } from './evidencias';
 import type { Ubicacion } from './ruta';
 
 /**
@@ -211,6 +211,57 @@ async function quitar(idLocal: string) {
   await persistirIndice(m);
 }
 
+/** Quita de la cola una toma que todavía no se envió (por ejemplo una foto adicional en cola que el técnico descarta). */
+export async function descartarCapturaPendiente(idLocal: string): Promise<void> {
+  await quitar(idLocal);
+  avisarCambio();
+}
+
+// ── Bajas de fotos adicionales ya subidas, pedidas sin señal ──
+// Quitar una foto adicional es una baja en el servidor. Sin señal la app la oculta en el teléfono y la envía sola al volver la conexión.
+const CLAVE_BAJAS = 'tw.cola.evidencias.bajas';
+
+export interface BajaAdicional {
+  idUsuario: number;
+  idOs: number;
+  idOsEquipo: number;
+  idEvidencia: number;
+}
+
+async function leerBajas(): Promise<BajaAdicional[]> {
+  try {
+    const crudo = await leer(CLAVE_BAJAS);
+    const lista = crudo ? (JSON.parse(crudo) as unknown) : [];
+    return Array.isArray(lista)
+      ? lista.filter((b): b is BajaAdicional => !!b && [b.idUsuario, b.idOs, b.idOsEquipo, b.idEvidencia].every((n) => Number.isInteger(n) && n > 0))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function guardarBajas(lista: BajaAdicional[]) {
+  if (lista.length === 0) await borrar(CLAVE_BAJAS);
+  else await guardar(CLAVE_BAJAS, JSON.stringify(lista));
+}
+
+/** ¿Se puede dejar la baja para cuando haya señal? (igual que las capturas: no en el modo demo) */
+export const puedeProgramarBaja = (): boolean => !entorno.usarMock;
+
+/** Deja pedida la baja de una foto adicional ya subida; se envía sola al volver la señal. */
+export async function programarBajaAdicional(b: BajaAdicional): Promise<void> {
+  const lista = await leerBajas();
+  if (!lista.some((x) => x.idUsuario === b.idUsuario && x.idEvidencia === b.idEvidencia)) {
+    await guardarBajas([...lista, b]);
+    avisarCambio();
+  }
+}
+
+/** Ids de las fotos adicionales de ese equipo con baja pendiente (la pantalla las oculta). */
+export async function bajasAdicionalesPendientes(idUsuario: number, idOs: number, idOsEquipo: number): Promise<number[]> {
+  return (await leerBajas()).filter((b) => b.idUsuario === idUsuario && b.idOs === idOs && b.idOsEquipo === idOsEquipo).map((b) => b.idEvidencia);
+}
+
 async function hayConexion(token: string): Promise<boolean> {
   try {
     await validarSesion(token);
@@ -254,6 +305,29 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
   const resumen: ResumenEvidencias = { enviadas: 0, avisos: [], pendientes: 0, sinConexion: false };
   const lista = await capturasPendientes(idUsuario);
   if (entorno.usarMock) return { ...resumen, pendientes: lista.length };
+
+  // Primero las bajas de fotos adicionales (liberan lugar del tope de 20 antes de enviar las nuevas)
+  for (const b of (await leerBajas()).filter((x) => x.idUsuario === idUsuario)) {
+    try {
+      await quitarFotoAdicional(token, b.idOs, b.idOsEquipo, b.idEvidencia);
+    } catch (e) {
+      const destino = e instanceof ErrorApi ? clasificarFallo(e.estadoHttp, e.idTipoMensaje) : 'reintentar';
+      if (destino === 'sesion') break;
+      if (destino === 'sin_conexion' && !(await hayConexion(token))) {
+        resumen.sinConexion = true;
+        break;
+      }
+      if (destino !== 'rechazada') continue; // falla pasajera: se reintenta en la próxima vuelta
+      // El servidor no la quitó (ya no existía o el equipo ya no está en ejecución): se avisa y se deja de insistir
+      resumen.avisos.push(`No se pudo quitar una foto adicional: ${e instanceof Error ? e.message : 'el servidor no lo permitió.'}`);
+    }
+    await guardarBajas((await leerBajas()).filter((x) => !(x.idUsuario === b.idUsuario && x.idEvidencia === b.idEvidencia)));
+  }
+  if (resumen.sinConexion) {
+    resumen.pendientes = lista.length;
+    avisarCambio();
+    return resumen;
+  }
 
   for (const p of lista) {
     const que = `"${p.nombreEvidencia}" de ${p.equipo} (${p.numeroOs})`;
