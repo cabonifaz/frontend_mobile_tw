@@ -1,5 +1,10 @@
-/** Lado largo máximo (px) de la foto de evidencia: suficiente para leer un equipo y pesa cientos de KB, no varios MB. */
-export const LADO_MAXIMO_FOTO = 1920;
+/**
+ * Lado largo máximo (px) de la foto de evidencia: ~2560 x 1920 (5 MP) deja leer una placa o una hoja a mano y pesa 1 a 2 MB, no varios (el servidor admite hasta 6 MB).
+ * Antes eran 1920 px y la evidencia se tomaba a calidad 0.5–0.6: se perdía el detalle justo donde la IA tiene que leer series y texto.
+ */
+export const LADO_MAXIMO_FOTO = 2560;
+/** Compresión JPEG de las fotos de evidencia (0 a 1): 0.8 conserva el detalle fino sin disparar el peso. */
+export const CALIDAD_FOTO = 0.8;
 const LADO_MINIMO_FOTO = 800;
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,6 +8,7 @@ import { capturarEvidencia, forzarEvidencia, type CabeceraEvidencias, type Codig
 import { guardarCapturaPendiente, puedeGuardarSinConexion } from '@/api/colaEvidencias';
 import { Boton } from '@/componentes/Boton';
 import { useUbicacion } from '@/hooks/useUbicacion';
+import { CALIDAD_FOTO, elegirTamanoFoto } from '@/utilidades/camara';
 import { colores, radios } from '@/tema/colores';
 import {
   DURACION_MAX_SEG,
@@ -69,6 +70,8 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   const [fase, setFase] = useState<Fase>('camara');
   const [modo, setModo] = useState<'picture' | 'video'>('picture');
   const [listaCamara, setListaCamara] = useState(false);
+  /** Tamaño de foto (Android): hasta ~5 MP. Sin esto la cámara entrega los 12–50 MP del sensor y la foto pesa varios MB. */
+  const [tamanoFoto, setTamanoFoto] = useState<string | undefined>(undefined);
   const [paginaActual, setPaginaActual] = useState(pagina);
   const [vista, setVista] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ResultadoEvidencia | null>(null);
@@ -166,7 +169,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   async function tomarFoto() {
     if (!camara.current || fase !== 'camara') return;
     try {
-      const f = await camara.current.takePictureAsync({ quality: 0.6, exif: false });
+      const f = await camara.current.takePictureAsync({ quality: CALIDAD_FOTO, exif: false });
       if (!f?.uri) throw new Error('sin foto');
       setVista(f.uri);
       await subir(f.uri, undefined, new Date().toISOString());
@@ -199,7 +202,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
           let cuadro: string | undefined;
           for (let i = 0; i < 2 && !cuadro; i++) {
             try {
-              cuadro = (await camara.current?.takePictureAsync({ quality: 0.5, exif: false }))?.uri;
+              cuadro = (await camara.current?.takePictureAsync({ quality: CALIDAD_FOTO, exif: false }))?.uri;
             } catch {
               await new Promise((r) => setTimeout(r, 500));
             }
@@ -311,7 +314,18 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                 mode={modo}
                 mute
                 videoQuality="480p"
-                onCameraReady={() => setListaCamara(true)}
+                pictureSize={modo === 'picture' ? tamanoFoto : undefined}
+                onCameraReady={() => {
+                  setListaCamara(true);
+                  if (Platform.OS !== 'android') return;
+                  void (async () => {
+                    try {
+                      setTamanoFoto(elegirTamanoFoto((await camara.current?.getAvailablePictureSizesAsync()) ?? []));
+                    } catch {
+                      // sin lista de tamaños: la cámara usa el suyo (la compresión igual limita el peso)
+                    }
+                  })();
+                }}
               />
             ) : vista ? (
               <Image source={{ uri: vista }} style={{ flex: 1 }} resizeMode="contain" accessibilityLabel="Toma de la evidencia" />

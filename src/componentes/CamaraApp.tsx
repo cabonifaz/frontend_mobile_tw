@@ -5,7 +5,7 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'ex
 import { Ionicons } from '@expo/vector-icons';
 import { Boton } from './Boton';
 import { colores } from '@/tema/colores';
-import { elegirTamanoFoto } from '@/utilidades/camara';
+import { CALIDAD_FOTO, elegirTamanoFoto } from '@/utilidades/camara';
 
 /** Segundos que se muestra el QR leído antes de enviarlo (para poder verlo y comprobar qué leyó la cámara). */
 const PAUSA_QR_SEGUNDOS = 5;
@@ -58,7 +58,7 @@ export function CamaraApp({ visible, modo, onCerrar, onFoto, onQr }: Props) {
     if (!camara.current || tomando) return;
     setTomando(true);
     try {
-      const foto = await camara.current.takePictureAsync({ quality: 0.5, exif: false });
+      const foto = await camara.current.takePictureAsync({ quality: CALIDAD_FOTO, exif: false });
       if (foto?.uri) onFoto?.(foto.uri);
     } finally {
       setTomando(false);
