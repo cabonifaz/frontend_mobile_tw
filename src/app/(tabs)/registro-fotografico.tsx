@@ -31,6 +31,7 @@ import {
   textoEnCola,
   textoFaltan,
   textoForzadas,
+  textoRetraso,
   tituloServicio,
 } from '@/utilidades/evidencias';
 
@@ -405,6 +406,9 @@ function TarjetaEvidencia(props: {
   // Una evidencia aún no completa con su toma en cola se muestra EN COLA; si ya estaba completa conserva su estado y avisa de la nueva toma
   const et = props.enCola && !completa ? ETIQUETA_EN_COLA : etiquetaEvidencia(e);
   const forzada = e.estado === 'forzada';
+  const rechazada = e.estado === 'rechazada';
+  // «Ver detalles»: las forzadas, las rechazadas por la IA y las que se tomaron sin señal y se enviaron después
+  const conDetalles = forzada || rechazada || e.enviadaTarde === true;
   const conImagen = e.idEvidencia !== null && e.medio !== 'qr' && !(e.medio === 'video' && !e.tieneCuadro);
   const uri = conImagen && e.idEvidencia !== null ? urlArchivoEvidencia(props.idOs, props.idOsEquipo, e.idEvidencia, e.medio === 'video') : null;
 
@@ -444,7 +448,7 @@ function TarjetaEvidencia(props: {
         {props.enCola && completa && <Text style={estilos.nuevaEnCola}>Nueva toma en cola</Text>}
       </Pressable>
 
-      {forzada && (
+      {conDetalles && (
         <>
           <Pressable onPress={props.onDetalles} style={estilos.verDetalles} accessibilityRole="button" accessibilityState={{ expanded: props.abierta }} testID={`detalles-${e.codigo}`}>
             <Text style={estilos.verDetallesTexto}>{props.abierta ? 'Ocultar detalles' : 'Ver detalles'}</Text>
@@ -452,13 +456,34 @@ function TarjetaEvidencia(props: {
           </Pressable>
           {props.abierta && (
             <View style={{ marginTop: 6 }} testID={`detalle-forzada-${e.codigo}`}>
-              <Dato k="Motivo del técnico" v={e.motivoForzado ?? '—'} largo />
-              <Dato k="Rechazo de la IA" v={e.motivoRechazoIa ?? '—'} largo />
-              <Dato k="Aceptada por" v={e.forzadaPor ?? '—'} />
-              <Dato k="Fecha y hora" v={e.forzadaEn ? `${fechaCorta(e.forzadaEn)} ${horaDe(e.forzadaEn)}` : '—'} />
-              <Dato k="Intentos previos" v={String(e.intentosPrevios)} />
-              <Dato k="Registro" v="Bitácora de auditoría" />
-              <Dato k="Visible para" v="Jefatura" />
+              {/* Rechazada por la IA (aún sin aceptar): su análisis y cómo seguir */}
+              {rechazada && (
+                <>
+                  <Dato k="Rechazo de la IA" v={e.motivoRechazoIa ?? '—'} largo />
+                  {!!e.resultadoIa?.sugerencia && <Dato k="Sugerencia" v={e.resultadoIa.sugerencia} largo />}
+                  <Dato k="Qué hacer" v="Toca la tarjeta para repetir la foto. Si la IA la vuelve a rechazar, podrás aceptarla con un motivo escrito" largo />
+                </>
+              )}
+              {forzada && (
+                <>
+                  <Dato k="Motivo del técnico" v={e.motivoForzado ?? '—'} largo />
+                  <Dato k="Rechazo de la IA" v={e.motivoRechazoIa ?? '—'} largo />
+                  <Dato k="Aceptada por" v={e.forzadaPor ?? '—'} />
+                  <Dato k="Fecha y hora" v={e.forzadaEn ? `${fechaCorta(e.forzadaEn)} ${horaDe(e.forzadaEn)}` : '—'} />
+                  <Dato k="Intentos previos" v={String(e.intentosPrevios)} />
+                </>
+              )}
+              {/* Cómo llegó: con señal o tomada sin señal y enviada después */}
+              {e.enviadaTarde ? (
+                <>
+                  <Dato k="Toma" v={`Sin señal · tomada ${e.capturadaEn ? `${fechaCorta(e.capturadaEn)} ${horaDe(e.capturadaEn)}` : '—'}`} largo />
+                  <Dato k="Enviada" v={`${e.recibidaEn ? `${fechaCorta(e.recibidaEn)} ${horaDe(e.recibidaEn)}` : '—'} · ${textoRetraso(e.retrasoSeg)} después de tomarla`} largo />
+                </>
+              ) : (
+                !!e.capturadaEn && <Dato k="Toma" v={`Con señal · ${fechaCorta(e.capturadaEn)} ${horaDe(e.capturadaEn)}`} />
+              )}
+              {forzada && <Dato k="Registro" v="Bitácora de auditoría" />}
+              {forzada && <Dato k="Visible para" v="Jefatura" />}
             </View>
           )}
         </>

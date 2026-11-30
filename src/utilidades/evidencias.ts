@@ -155,6 +155,17 @@ export const EVIDENCIA_ADICIONAL: Evidencia = {
   tieneCuadro: false,
 };
 
+/** "menos de 1 min", "29 min", "2 h 5 min": cuánto tardó en llegar al servidor una toma hecha sin señal. */
+export function textoRetraso(seg: number | null | undefined): string {
+  const s = Math.max(0, Math.round(seg ?? 0));
+  if (s < 60) return 'menos de 1 min';
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const resto = min % 60;
+  return resto === 0 ? `${h} h` : `${h} h ${resto} min`;
+}
+
 /** "3 fotos" (suman las que esperan señal), con "· 1 esperando señal" si las hay. Las fotos adicionales no tienen tope. */
 export function textoAdicionales(subidas: number, enCola: number): string {
   const total = subidas + enCola;

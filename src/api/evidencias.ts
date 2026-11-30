@@ -65,6 +65,10 @@ export interface Evidencia {
   resultadoIa: DatosIa | null;
   /** Hay un cuadro del video (sirve de miniatura). */
   tieneCuadro: boolean;
+  /** La toma se hizo sin señal y la app la envió después (capturadaEn = cuándo se tomó, recibidaEn = cuándo llegó al servidor, hora de Lima). Un back anterior no lo envía. */
+  enviadaTarde?: boolean;
+  recibidaEn?: string | null;
+  retrasoSeg?: number;
 }
 
 export interface CabeceraEvidencias {
