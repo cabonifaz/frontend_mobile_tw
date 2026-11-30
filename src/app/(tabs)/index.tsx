@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Modal, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -191,6 +191,16 @@ function MenuCampo() {
       <Modal visible={!!recuperar} transparent animationType="fade" onRequestClose={() => setRecuperar(null)}>
         <View style={estilos.velo}>
           <View style={estilos.dialogo} testID="recuperamos-avance">
+            <Pressable
+              onPress={() => setRecuperar(null)}
+              hitSlop={12}
+              style={estilos.dialogoCerrar}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar y seguir en el menú"
+              testID="recuperamos-avance-cerrar"
+            >
+              <Ionicons name="close" size={22} color={colores.textoSecundario} />
+            </Pressable>
             <Ionicons name="refresh-circle-outline" size={44} color={colores.primario} style={{ alignSelf: 'center' }} />
             <Text style={estilos.dialogoTitulo}>Recuperamos tu avance</Text>
             <Text style={estilos.dialogoTexto}>No se perdió nada de lo que registraste.</Text>
@@ -229,6 +239,7 @@ function MenuCampo() {
 const estilos = StyleSheet.create({
   velo: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', padding: 24 },
   dialogo: { backgroundColor: colores.tarjeta, borderRadius: 18, padding: 20, gap: 12, width: '100%', maxWidth: 420, alignSelf: 'center' },
+  dialogoCerrar: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
   dialogoTitulo: { fontSize: 20, fontWeight: '800', color: colores.titulo, textAlign: 'center' },
   dialogoTexto: { fontSize: 13.5, color: colores.textoSecundario, textAlign: 'center' },
   dialogoCaja: { backgroundColor: colores.fondo, borderRadius: 12, padding: 12, gap: 3 },
