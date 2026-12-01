@@ -11,6 +11,9 @@ import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { LecturaInformeTarjeta } from '@/componentes/LecturaInformeTarjeta';
+import type { ContenidoInformeFisico } from '@/api/informeFisico';
+import { confirmar } from '@/utilidades/dialogos';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useTrabajoPendiente } from '@/hooks/useTrabajoPendiente';
@@ -229,6 +232,23 @@ function Contenido(props: {
     setTimeout(() => refs.current[clave]?.focus(), 80);
   }
 
+  /** «Usar estos datos» del informe a mano: pone forma del plato, pesaje y excentricidad leídos en pantalla (no guarda; el técnico revisa y guarda). */
+  async function usarInforme(l: ContenidoInformeFisico) {
+    const e = l.ensayos;
+    const f: FormaPlato = e.formaPlato ?? forma;
+    const n = posicionesDe(f);
+    const texto = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
+    const hayEnPantalla = pesaje.some((p) => p.carga.trim() || p.indicacion.trim()) || grupos.some((g) => g.carga.trim() || g.lecturas.some((x) => x.trim()));
+    if (hayEnPantalla && !(await confirmar('Usar los datos del informe', 'Se reemplazarán las lecturas que tienes en pantalla. Aún no se guarda nada.', 'Reemplazar', false))) return;
+    setForma(f);
+    if (e.pesaje.length > 0) setPesaje(e.pesaje.map((p) => ({ carga: texto(p.carga), indicacion: texto(p.indicacion) })));
+    if (e.excentricidad.length > 0)
+      setGrupos(e.excentricidad.map((g) => ({ carga: texto(g.carga), lecturas: Array.from({ length: n }, (_, i) => texto(g.lecturas[i])) })));
+    else setGrupos((gs) => gs.map((g) => ({ ...g, lecturas: Array.from({ length: n }, (_, i) => g.lecturas[i] ?? '') })));
+    setTab('pesaje');
+    setMensaje({ tipo: 'info', texto: 'Lecturas del informe a mano puestas. Revisa los resultados (error y EMP los calcula el sistema) y toca Guardar.' });
+  }
+
   function cambiarForma(f: FormaPlato) {
     setForma(f);
     const n = posicionesDe(f);
@@ -389,6 +409,8 @@ function Contenido(props: {
             <Aviso mensaje="Para registrar lecturas el equipo debe estar en ejecución. Reanúdalo desde los objetivos." />
           </View>
         )}
+
+        <LecturaInformeTarjeta idOs={props.idOs} idOsEquipo={props.idOsEquipo} modo="ensayos" habilitado={puede} onUsar={(l) => void usarInforme(l)} />
 
         <Text style={estilos.etiquetaSeccion}>FORMA DE PLATO</Text>
         <View style={estilos.formas}>

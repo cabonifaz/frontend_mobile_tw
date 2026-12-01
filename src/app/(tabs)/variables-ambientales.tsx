@@ -10,6 +10,8 @@ import { obtenerTrabajoEquipoConRespaldo } from '@/api/trabajo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { LecturaInformeTarjeta } from '@/componentes/LecturaInformeTarjeta';
+import { variablesPropuestas } from '@/api/informeFisico';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useTrabajoPendiente } from '@/hooks/useTrabajoPendiente';
@@ -23,6 +25,7 @@ import { TEXTO_EN_TELEFONO, pendienteDe, trabajoConPendientes } from '@/utilidad
  * HU-09 — Registro de variables ambientales.
  *  - Temperatura (°C) y humedad relativa (%) obligatorias; procedencia con "N.I" (no indicado) por defecto.
  *  - Fecha y hora las toma la app (el servidor pone las definitivas) y no se pueden editar.
+ *  - «Datos del informe a mano»: la IA lee la foto del informe a mano y propone temperatura, humedad y procedencia; el técnico revisa y guarda.
  *  - Al guardar se habilita "Ensayos y Calibración". HU-18: sin conexión se guardan en el teléfono con la hora en que se tomaron («GUARDADO EN EL TELÉFONO · POR ENVIAR»),
  *    Ensayos se habilita igual y se envían solas al volver la señal (el servidor no duplica un reenvío: reconoce la misma hora de captura).
  */
@@ -145,6 +148,20 @@ export default function PantallaVariablesAmbientales() {
                 <Aviso mensaje={TEXTO_EN_TELEFONO} />
               </View>
             )}
+
+            <LecturaInformeTarjeta
+              idOs={idOs}
+              idOsEquipo={idOsEquipo}
+              modo="variables"
+              habilitado={puedeRegistrar}
+              onUsar={(lectura) => {
+                const p = variablesPropuestas(lectura);
+                if (p.temperatura !== null) setTemperatura(String(p.temperatura));
+                if (p.humedad !== null) setHumedad(String(p.humedad));
+                if (p.procedencia) setProcedencia(p.procedencia.slice(0, MAX_PROCEDENCIA));
+                setMensaje({ tipo: 'info', texto: 'Valores del informe a mano puestos. Revísalos y toca Guardar.' });
+              }}
+            />
 
             <Text style={estilos.etiqueta}>Temperatura *</Text>
             <Campo valor={temperatura} onCambio={setTemperatura} unidad="°C" teclado="numbers-and-punctuation" error={err('temperatura')} testID="variable-temperatura" editable={puedeRegistrar} />

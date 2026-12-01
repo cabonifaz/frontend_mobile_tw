@@ -82,7 +82,7 @@ export function htmlFormatoCampo(c: CabeceraInforme, generadoEn: Date = new Date
   <div class="nobreak">
     <h2>Variables ambientales</h2><span class="ayuda">Mide al inicio y al final del trabajo en el equipo.</span>
     ${grilla(['Variable', 'Inicial', 'Hora', 'Final', 'Hora'], [['Temperatura (°C)', '', '', '', ''], ['Humedad relativa (%HR)', '', '', '', '']], false)}
-    <div class="fila">${campo('Procedencia (instrumento / N.I = no indicado)', 2)}${campo('Fecha')}</div>
+    <div class="fila">${campo('Procedencia del equipo (N.I = no indicado)', 2)}${campo('Fecha')}</div>
   </div>
 
   <h2>Ensayos y calibración</h2><span class="ayuda">Error E = Indicación I − Carga L. Marca el resultado según el EMP.</span>

@@ -5,6 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
+import { leerInformeFisico } from '@/api/informeFisico';
 import { capturarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
 import { descartarCapturaPendiente, guardarCapturaPendiente, programarBajaAdicional, puedeGuardarSinConexion, puedeProgramarBaja, sincronizarEvidencias, type CapturaPendiente } from '@/api/colaEvidencias';
 import { evaluarQrLocal } from '@/utilidades/qrEquipo';
@@ -170,6 +171,16 @@ export default function PantallaRegistroFotografico() {
         },
       },
     ]);
+  }
+
+  async function leerInformeEnSegundoPlano() {
+    if (!c) return;
+    try {
+      const r = await leerInformeFisico(token, c.idOs, c.idOsEquipo);
+      if (r.datos) setMensaje({ tipo: 'info', texto: 'Se leyeron los datos del informe a mano: úsalos en Variables ambientales y Ensayos y Calibración (revísalos antes de guardar).' });
+    } catch {
+      // Sin IA, sin señal o la foto no se pudo leer: el técnico puede leerlo después desde Variables o Ensayos, o llenar a mano
+    }
   }
 
   async function alLeerQr(contenido: string) {
@@ -377,10 +388,13 @@ export default function PantallaRegistroFotografico() {
           idUsuario={usuario?.idUsuario ?? 0}
           onPanel={(p) => setPanel(p)}
           onCerrar={(cambios) => {
+            const eraInforme = captura?.evidencia.codigo === 'informe';
             setCaptura(null);
             if (cambios) {
               void recargar();
               setPanel(null);
+              // Foto del informe a mano: la IA lee sus datos en segundo plano para proponerlos en Variables ambientales y Ensayos (no se guarda nada en esas etapas)
+              if (eraInforme && token && !datos?.sinConexion) void leerInformeEnSegundoPlano();
             }
           }}
         />
