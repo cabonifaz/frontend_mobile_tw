@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { entorno } from '@/config/entorno';
+import { htmlFormatoCampo } from '@/utilidades/formatoCampoHtml';
 import { htmlPreInforme } from '@/utilidades/preInformeHtml';
 import { sistemaArchivos } from './archivosLocales';
 import type { CabeceraInforme } from './informe';
@@ -54,6 +55,58 @@ export async function generarPreInformeLocal(cabecera: CabeceraInforme, idOs: nu
     const dir = new f.Directory(f.Paths.document, CARPETA);
     dir.create({ idempotent: true, intermediates: true });
     const destino = new f.File(dir, `pre-informe-borrador-${idOs}-${idOsEquipo}.pdf`);
+    if (destino.exists) destino.delete();
+    await new f.File(uri).copy(destino);
+    return destino.uri;
+  } catch {
+    throw new Error('No se pudo armar el PDF en el teléfono. Inténtalo de nuevo.');
+  }
+}
+
+// ── "Cabecera del informe" · formato de campo (Servicio Programado) ───────────────────────────────────────────────────────
+//   GET api/movil/servicios/{idOs}/equipos/{idOsEquipo}/cabecera-informe/formato-campo/pdf
+// Datos de la cabecera ya conocidos y las Variables ambientales y los Ensayos y calibración EN BLANCO para llenar a mano al imprimirlo. No exige la cabecera completa:
+// se puede sacar antes de llegar (OS programada, en ruta, en ejecución o pausada). Sin señal se arma en el teléfono con la cabecera guardada (`generarFormatoCampoLocal`).
+const CARPETA_FORMATO = 'cabecera-informe';
+
+export async function descargarFormatoCampo(token: string, idOs: number, idOsEquipo: number): Promise<string> {
+  if (entorno.usarMock) throw new Error('El formato de campo se genera en el servidor: no está disponible en el modo demo.');
+  const f = sistemaArchivos();
+  if (!f) throw new Error('Esta versión de la app no puede guardar archivos. Instala la última.');
+  const dir = new f.Directory(f.Paths.document, CARPETA_FORMATO);
+  dir.create({ idempotent: true, intermediates: true });
+  const destino = new f.File(dir, `cabecera-informe-${idOs}-${idOsEquipo}.pdf`);
+  try {
+    await f.File.downloadFileAsync(
+      `${entorno.apiUrl}/api/movil/servicios/${encodeURIComponent(String(idOs))}/equipos/${encodeURIComponent(String(idOsEquipo))}/cabecera-informe/formato-campo/pdf`,
+      destino,
+      { headers: { Authorization: `Bearer ${token}` }, idempotent: true },
+    );
+  } catch {
+    throw new Error('No se pudo descargar la cabecera del informe. Verifica tu conexión e inténtalo de nuevo.');
+  }
+  if (!destino.exists || destino.size === 0) {
+    try {
+      destino.delete();
+    } catch {
+      // nada que borrar
+    }
+    throw new Error('No se pudo descargar la cabecera del informe. Inténtalo de nuevo.');
+  }
+  return destino.uri;
+}
+
+/** Arma el formato de campo en el teléfono (sin señal) con la cabecera guardada. Devuelve la ruta del PDF. */
+export async function generarFormatoCampoLocal(cabecera: CabeceraInforme, idOs: number, idOsEquipo: number): Promise<string> {
+  const f = sistemaArchivos();
+  if (!f || !requireOptionalNativeModule('ExpoPrint')) throw new Error('Esta versión de la app no puede armar el PDF sin conexión. Instala la última o descárgalo con señal.');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Print = require('expo-print') as typeof import('expo-print');
+  try {
+    const { uri } = await Print.printToFileAsync({ html: htmlFormatoCampo(cabecera), base64: false });
+    const dir = new f.Directory(f.Paths.document, CARPETA_FORMATO);
+    dir.create({ idempotent: true, intermediates: true });
+    const destino = new f.File(dir, `cabecera-informe-borrador-${idOs}-${idOsEquipo}.pdf`);
     if (destino.exists) destino.delete();
     await new f.File(uri).copy(destino);
     return destino.uri;

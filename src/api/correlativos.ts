@@ -7,6 +7,8 @@ import { conRespaldo, type ConRespaldo } from './respaldo';
  *   GET  api/movil/correlativos/servicios/{idOs}/equipos/{idOsEquipo}/solicitud   → SP_ObtenerSolicitudCorrelativoMovil
  *   POST api/movil/correlativos/servicios/{idOs}/equipos/{idOsEquipo}/tickets     → SP_SolicitarCorrelativoMovil (crea el ticket TK-MET-#####)
  *   PUT  api/movil/correlativos/servicios/{idOs}/equipos/{idOsEquipo}/certificado → SP_GuardarCertificadoMovil (el correlativo pasa a ser el N° de certificado del informe)
+ *   GET  api/movil/correlativos/servicios/{idOs}/anticipado                       → SP_ObtenerCorrelativoAnticipadoMovil (Servicio Programado: objetivos y si ya se puede pedir)
+ *   POST api/movil/correlativos/servicios/{idOs}/anticipado/equipos/{idOsEquipo}/tickets → SP_SolicitarCorrelativoAnticipadoMovil (en ruta a la planta; ticket anticipado)
  *   GET  api/movil/correlativos/tickets?filtro=&idOs=                             → SP_ObtenerTicketsCorrelativoMovil ("Mis tickets")
  *   POST api/movil/correlativos/reserva                                           → SP_GenerarReservaCorrelativosMovil (la reserva diaria del propio técnico de Metrología)
  *   GET  api/movil/correlativos/jefatura                                          → SP_ObtenerCorrelativosJefaturaMovil
@@ -136,6 +138,8 @@ export interface TicketJefatura {
   correlativo: string | null;
   asignadoEn: string | null;
   asignadoPor: string | null;
+  /** El técnico lo pidió en ruta a la planta, antes de los ensayos ("Pedir correlativo anticipado"). Las API anteriores no lo envían. */
+  anticipado?: boolean;
 }
 
 export interface ReservaTecnico {
@@ -164,6 +168,40 @@ export interface Asignacion {
   siguienteSugerido: string | null;
 }
 
+/** "Pedir correlativo anticipado" (Servicio Programado): se puede pedir con la salida marcada y la OS en ruta, en ejecución o pausada. */
+export interface CabeceraAnticipado {
+  idOs: number;
+  numeroOs: string;
+  estado: string;
+  puedeSolicitar: boolean;
+  motivo: string | null;
+}
+
+/** Un objetivo de la OS. `seleccionable = false` trae el motivo (completado, bloqueado, ya tiene certificado o ticket abierto). */
+export interface ObjetivoAnticipado {
+  idOsEquipo: number;
+  numero: number;
+  nombre: string;
+  marca: string | null;
+  modelo: string | null;
+  numeroSerie: string | null;
+  codigoTw: string | null;
+  codigoCliente: string | null;
+  estado: string;
+  seleccionable: boolean;
+  motivo: string | null;
+  ticket: string | null;
+  ticketEstado: string | null;
+  correlativo: string | null;
+  numeroCertificado: string | null;
+}
+
+export interface CorrelativoAnticipado {
+  cabecera: CabeceraAnticipado;
+  tipos: TipoCertificado[];
+  objetivos: ObjetivoAnticipado[];
+}
+
 const base = '/api/movil/correlativos';
 const enc = (n: number) => encodeURIComponent(String(n));
 const rutaEquipo = (idOs: number, idOsEquipo: number) => `${base}/servicios/${enc(idOs)}/equipos/${enc(idOsEquipo)}`;
@@ -184,6 +222,28 @@ export async function solicitarCorrelativo(
 ): Promise<{ mensaje: string; datos: TicketCreado | null }> {
   if (entorno.usarMock) return mock.solicitar(idTipoCertificado, observacion);
   const r = await solicitar<TicketCreado>(`${rutaEquipo(idOs, idOsEquipo)}/tickets`, {
+    token,
+    metodo: 'POST',
+    cuerpo: { idTipoCertificado, observacion: observacion.trim() || undefined },
+  });
+  return { mensaje: r.mensaje, datos: r.datos ?? null };
+}
+
+export async function obtenerAnticipado(token: string, idOs: number): Promise<CorrelativoAnticipado> {
+  if (entorno.usarMock) return mock.anticipado(idOs);
+  return (await solicitar<CorrelativoAnticipado>(`${base}/servicios/${enc(idOs)}/anticipado`, { token })).datos!;
+}
+
+/** Pide en ruta el correlativo del objetivo elegido. Exige conexión. */
+export async function solicitarCorrelativoAnticipado(
+  token: string,
+  idOs: number,
+  idOsEquipo: number,
+  idTipoCertificado: number,
+  observacion: string,
+): Promise<{ mensaje: string; datos: TicketCreado | null }> {
+  if (entorno.usarMock) return mock.solicitarAnticipado(idOsEquipo, idTipoCertificado, observacion);
+  const r = await solicitar<TicketCreado>(`${base}/servicios/${enc(idOs)}/anticipado/equipos/${enc(idOsEquipo)}/tickets`, {
     token,
     metodo: 'POST',
     cuerpo: { idTipoCertificado, observacion: observacion.trim() || undefined },
@@ -278,6 +338,7 @@ interface TicketDemo {
   correlativo: string | null;
   asignadoEn: string | null;
   asignadoPor: string | null;
+  anticipado?: boolean;
 }
 
 const demo = {
@@ -309,8 +370,15 @@ const aTecnico = (t: TicketDemo): TicketCorrelativo => ({
 const aJefatura = (t: TicketDemo): TicketJefatura => ({
   idTicket: t.id, numero: t.numero, estado: t.estado, tecnico: t.tecnico, numeroOs: t.numeroOs, equipo: t.equipo, codigoEquipo: t.codigo, capacidad: t.capacidad,
   tipoCertificado: t.tipo, observacion: t.observacion || null, patron: t.patron, resultado: t.resultado, solicitadoEn: t.solicitadoEn, minutos: t.minutos,
-  correlativo: t.correlativo, asignadoEn: t.asignadoEn, asignadoPor: t.asignadoPor,
+  correlativo: t.correlativo, asignadoEn: t.asignadoEn, asignadoPor: t.asignadoPor, anticipado: t.anticipado ?? false,
 });
+
+/** Objetivos de la OS demo para "Pedir correlativo anticipado". */
+const demoObjetivos = [
+  { id: 1, numero: 1, nombre: 'Balanza de plataforma', marca: 'Ohaus', modelo: 'Defender 5000', serie: '3141592', codigo: 'BAL-012', codigoTw: 'COD-0000845', capacidad: '3,000 kg', estado: 'por_iniciar' },
+  { id: 2, numero: 2, nombre: 'Balanza de plataforma', marca: 'Ohaus', modelo: 'Defender 5000', serie: '3141601', codigo: 'BAL-015', codigoTw: 'COD-0000846', capacidad: '3,000 kg', estado: 'por_iniciar' },
+  { id: 3, numero: 3, nombre: 'Balanza analítica', marca: 'Mettler Toledo', modelo: 'ME204', serie: 'B812345', codigo: 'BAL-020', codigoTw: 'COD-0000847', capacidad: '220 g', estado: 'por_iniciar' },
+];
 
 const codigo = (n: number) => `CC-${String(n).padStart(4, '0')}-2026`;
 
@@ -348,6 +416,41 @@ const mock = {
       observacion, solicitadoEn: ahoraLima(), minutos: 0, correlativo: null, asignadoEn: null, asignadoPor: null,
     });
     return { mensaje: `Solicitud enviada · ticket ${numero} creado.`, datos: { idTicket: 241, numero, estado: 'solicitado', solicitadoEn: ahoraLima(), notificados: 1 } };
+  },
+
+  async anticipado(idOs: number): Promise<CorrelativoAnticipado> {
+    await esperar(250);
+    const objetivos: ObjetivoAnticipado[] = demoObjetivos.map((o) => {
+      const abierto = demo.tickets.find((t) => t.codigo === o.codigo && (t.estado === 'solicitado' || t.estado === 'asignado'));
+      const motivo = abierto ? `Ya tiene el ticket ${abierto.numero} (${abierto.estado}).` : o.estado === 'completado' ? 'Equipo completado.' : null;
+      return {
+        idOsEquipo: o.id, numero: o.numero, nombre: o.nombre, marca: o.marca, modelo: o.modelo, numeroSerie: o.serie, codigoTw: o.codigoTw, codigoCliente: o.codigo, estado: o.estado,
+        seleccionable: motivo === null, motivo, ticket: abierto?.numero ?? null, ticketEstado: abierto?.estado ?? null, correlativo: abierto?.correlativo ?? null, numeroCertificado: null,
+      };
+    });
+    return {
+      cabecera: { idOs, numeroOs: 'OS-000845', estado: 'en_ruta', puedeSolicitar: true, motivo: null },
+      tipos: [
+        { idTipo: 1, nombre: 'Calibración con pesas' },
+        { idTipo: 2, nombre: 'Certificado de calibración' },
+        { idTipo: 3, nombre: 'Constancia de verificación' },
+      ],
+      objetivos,
+    };
+  },
+
+  async solicitarAnticipado(idOsEquipo: number, idTipo: number, observacion: string) {
+    await esperar(300);
+    const o = demoObjetivos.find((x) => x.id === idOsEquipo);
+    if (!o) throw new ErrorApi('El equipo no forma parte de los objetivos de este servicio.', 400);
+    demo.creados += 1;
+    const numero = `TK-MET-${String(241 + demo.creados - 1).padStart(5, '0')}`;
+    demo.tickets.unshift({
+      id: 900 + demo.creados, numero, estado: 'solicitado', tecnico: SOY_JUAN, numeroOs: 'OS 0845-2026', equipo: o.nombre, codigo: o.codigo, capacidad: o.capacidad,
+      tipo: ['', 'Calibración con pesas', 'Certificado de calibración', 'Constancia de verificación'][idTipo] ?? 'Certificado', patron: null, resultado: '',
+      observacion, solicitadoEn: ahoraLima(), minutos: 0, correlativo: null, asignadoEn: null, asignadoPor: null, anticipado: true,
+    });
+    return { mensaje: `Correlativo anticipado solicitado · ticket ${numero} creado.`, datos: { idTicket: 900 + demo.creados, numero, estado: 'solicitado', solicitadoEn: ahoraLima(), notificados: 1 } };
   },
 
   async guardarCertificado(numero: string) {

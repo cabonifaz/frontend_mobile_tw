@@ -149,6 +149,11 @@ export default function PantallaCorrelativos() {
                         <Text style={estilos.ticketNumero}>{t.numero}</Text>
                         <Text style={estilos.ticketSub}>{[t.tecnico, t.numeroOs, textoAntiguedad(t.minutos, t.solicitadoEn)].filter(Boolean).join(' · ')}</Text>
                       </View>
+                      {t.anticipado && (
+                        <View style={[estilos.pill, { backgroundColor: colores.amarilloFondo, marginRight: 6 }]} testID={`anticipado-${t.numero}`}>
+                          <Text style={[estilos.pillTexto, { color: colores.amarilloTexto }]}>ANTICIPADO</Text>
+                        </View>
+                      )}
                       <View style={[estilos.pill, { backgroundColor: et.fondo }]}>
                         <Text style={[estilos.pillTexto, { color: et.color }]}>{et.texto}</Text>
                       </View>
@@ -214,6 +219,11 @@ export default function PantallaCorrelativos() {
                       <Text style={estilos.ticketNumero}>{t.numero}</Text>
                       <Text style={estilos.ticketSub}>{[t.tecnico, t.numeroOs, textoAntiguedad(t.minutos, t.solicitadoEn)].filter(Boolean).join(' · ')}</Text>
                     </View>
+                    {t.anticipado && (
+                      <View style={[estilos.pill, { backgroundColor: colores.amarilloFondo, marginRight: 6 }]} testID={`anticipado-${t.numero}`}>
+                        <Text style={[estilos.pillTexto, { color: colores.amarilloTexto }]}>ANTICIPADO</Text>
+                      </View>
+                    )}
                     <View style={[estilos.pill, { backgroundColor: et.fondo }]}>
                       <Text style={[estilos.pillTexto, { color: et.color }]}>{et.texto}</Text>
                     </View>

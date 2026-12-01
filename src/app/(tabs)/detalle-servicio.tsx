@@ -17,6 +17,8 @@ import {
 } from '@/api/servicios';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
+import { CabeceraInformeModal } from '@/componentes/CabeceraInformeModal';
+import { CorrelativoAnticipadoModal } from '@/componentes/CorrelativoAnticipadoModal';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { EtiquetaEstado, TituloSeccion, type EstadoEtiqueta } from '@/componentes/EtiquetaEstado';
 import { useConsulta } from '@/hooks/useConsulta';
@@ -32,6 +34,8 @@ import { fechaCorta, fechaHoraAgenda, horaDe, telefonoMarcable, textoDuracion } 
  *    riesgos identificados, repuestos, historial (anterior → actual) y documentación.
  *  - "Validar salida" abre el checklist de pre-salida.
  *  - En ruta: "Registrar llegada" (HU-06) y "Registrar demora" (HU-05). En planta: "Ver objetivos" (HU-07).
+ *  - "Pedir correlativo anticipado": en ruta a la planta, elige el objetivo y pide su correlativo a Metrología (el back valida la salida marcada).
+ *  - "Cabecera del informe": elige el objetivo y descarga el PDF en formato de campo (Variables ambientales y Ensayos y calibración para llenar a mano).
  *  Sin botón de refresh (se desliza hacia abajo), sin "Online · Sincronizado" y sin "Zero-Device".
  */
 type NombreIcono = ComponentProps<typeof Ionicons>['name'];
@@ -96,6 +100,7 @@ export default function PantallaDetalleServicio() {
   const [historialAbierto, setHistorialAbierto] = useState<number | null>(null);
   const [guardando, setGuardando] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
+  const [modal, setModal] = useState<'correlativo' | 'cabecera' | null>(null);
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const detalle = datos?.detalle ?? null;
@@ -286,6 +291,32 @@ export default function PantallaDetalleServicio() {
               <View style={{ marginTop: 14 }}>
                 <Aviso tipo={mensaje.tipo} mensaje={mensaje.texto} />
               </View>
+            )}
+
+            {/* Correlativo anticipado y cabecera del informe (formato de campo) */}
+            {(programada || enRuta || enPlanta) && (
+              <>
+                <TituloSeccion texto="CORRELATIVO E INFORME" />
+                <View style={estilos.tarjeta}>
+                  <FilaAccion
+                    icono="ticket-outline"
+                    titulo="Pedir Correlativo Anticipado"
+                    nota={programada ? 'Disponible al iniciar el traslado a la planta.' : 'Elige el objetivo y pide su correlativo a Metrología.'}
+                    activo={enRuta || enPlanta}
+                    onPress={() => setModal('correlativo')}
+                    testID="accion-correlativo-anticipado"
+                  />
+                  <View style={estilos.separadorAccion} />
+                  <FilaAccion
+                    icono="document-text-outline"
+                    titulo="Cabecera del Informe"
+                    nota="PDF para imprimir: Variables ambientales y Ensayos y calibración a mano."
+                    activo
+                    onPress={() => setModal('cabecera')}
+                    testID="accion-cabecera-informe"
+                  />
+                </View>
+              </>
             )}
 
             {/* Programación: lo que se registró en la intranet (Programación Operativa) */}
@@ -563,7 +594,32 @@ export default function PantallaDetalleServicio() {
           </>
         )}
       </ScrollView>
+      <CorrelativoAnticipadoModal visible={modal === 'correlativo'} idOs={idOs} onCerrar={() => setModal(null)} />
+      <CabeceraInformeModal visible={modal === 'cabecera'} idOs={idOs} onCerrar={() => setModal(null)} />
     </SafeAreaView>
+  );
+}
+
+function FilaAccion({ icono, titulo, nota, activo, onPress, testID }: { icono: NombreIcono; titulo: string; nota: string; activo: boolean; onPress: () => void; testID: string }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!activo}
+      accessibilityRole="button"
+      accessibilityLabel={titulo}
+      accessibilityState={{ disabled: !activo }}
+      testID={testID}
+      style={({ pressed }) => [estilos.filaAccion, pressed && { backgroundColor: colores.primarioSuave }, !activo && { opacity: 0.5 }]}
+    >
+      <View style={estilos.filaAccionIcono}>
+        <Ionicons name={icono} size={22} color={colores.primarioOscuro} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[estilos.filaTexto, { fontWeight: '700', color: colores.titulo }]}>{titulo}</Text>
+        <Text style={estilos.filaNota}>{nota}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={20} color={colores.textoSecundario} />
+    </Pressable>
   );
 }
 
@@ -788,6 +844,9 @@ const estilos = StyleSheet.create({
   comparacionValor: { flex: 1, fontSize: 14 },
   anterior: { color: colores.textoSecundario, textDecorationLine: 'line-through' },
   actual: { color: colores.verdeEtiquetaTexto, fontWeight: '600' },
+  filaAccion: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, borderRadius: radios.campo },
+  filaAccionIcono: { width: 40, height: 40, borderRadius: 12, backgroundColor: colores.primarioSuave, alignItems: 'center', justifyContent: 'center' },
+  separadorAccion: { height: 1, backgroundColor: colores.bordeSuave, marginVertical: 8 },
   accesos: { flexDirection: 'row', gap: 10, marginTop: 22, justifyContent: 'space-between', rowGap: 10 },
   acceso: {
     backgroundColor: colores.tarjeta,
