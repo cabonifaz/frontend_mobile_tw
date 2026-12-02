@@ -12,7 +12,7 @@ import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { LecturaInformeTarjeta } from '@/componentes/LecturaInformeTarjeta';
-import type { ContenidoInformeFisico } from '@/api/informeFisico';
+import { ensayosPropuestos, type ContenidoInformeFisico, type Medicion } from '@/api/informeFisico';
 import { confirmar } from '@/utilidades/dialogos';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
@@ -233,9 +233,11 @@ function Contenido(props: {
   }
 
   /** «Usar estos datos» del informe a mano: pone forma del plato, pesaje y excentricidad leídos en pantalla (no guarda; el técnico revisa y guarda). */
-  async function usarInforme(l: ContenidoInformeFisico) {
-    const e = l.ensayos;
-    const f: FormaPlato = e.formaPlato ?? forma;
+  async function usarInforme(l: ContenidoInformeFisico, medicion: Medicion) {
+    const e = ensayosPropuestos(l, medicion, unidad);
+    // Sin forma marcada en la hoja se mantiene la de pantalla, salvo que traiga más posiciones de las que esa forma admite
+    const posicionesLeidas = Math.max(0, ...e.excentricidad.map((g) => g.lecturas.reduce<number>((n, x, i) => (x === null ? n : i + 1), 0)));
+    const f: FormaPlato = l.ensayos.formaPlato ?? (posicionesLeidas > posicionesDe(forma) ? 'rectangular' : forma);
     const n = posicionesDe(f);
     const texto = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
     const hayEnPantalla = pesaje.some((p) => p.carga.trim() || p.indicacion.trim()) || grupos.some((g) => g.carga.trim() || g.lecturas.some((x) => x.trim()));
@@ -246,7 +248,13 @@ function Contenido(props: {
       setGrupos(e.excentricidad.map((g) => ({ carga: texto(g.carga), lecturas: Array.from({ length: n }, (_, i) => texto(g.lecturas[i])) })));
     else setGrupos((gs) => gs.map((g) => ({ ...g, lecturas: Array.from({ length: n }, (_, i) => g.lecturas[i] ?? '') })));
     setTab('pesaje');
-    setMensaje({ tipo: 'info', texto: 'Lecturas del informe a mano puestas. Revisa los resultados (error y EMP los calcula el sistema) y toca Guardar.' });
+    setAbierto(0);
+    setMensaje({
+      tipo: 'info',
+      texto: `Lecturas del informe a mano puestas${l.ensayos.pesaje.some((p) => (p.indicacionAntes ?? null) !== null) ? ` (pesaje «${medicion === 'antes' ? 'Antes' : 'Después'}»)` : ''}. ${
+        e.conversion ? `${e.conversion} ` : ''
+      }Revisa los resultados (error y EMP los calcula el sistema) y toca Guardar.`,
+    });
   }
 
   function cambiarForma(f: FormaPlato) {
@@ -410,7 +418,7 @@ function Contenido(props: {
           </View>
         )}
 
-        <LecturaInformeTarjeta idOs={props.idOs} idOsEquipo={props.idOsEquipo} modo="ensayos" habilitado={puede} onUsar={(l) => void usarInforme(l)} />
+        <LecturaInformeTarjeta idOs={props.idOs} idOsEquipo={props.idOsEquipo} modo="ensayos" habilitado={puede} onUsar={(l, medicion) => void usarInforme(l, medicion)} />
 
         <Text style={estilos.etiquetaSeccion}>FORMA DE PLATO</Text>
         <View style={estilos.formas}>

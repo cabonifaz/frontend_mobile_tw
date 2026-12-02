@@ -1,4 +1,5 @@
 import { entorno } from '@/config/entorno';
+import { leerInformeFisico } from './informeFisico';
 import { borrar, guardar, leer } from '@/sesion/almacenamiento';
 import { INTENTOS_MAXIMOS, clasificarFallo } from '@/utilidades/demoras';
 import { sistemaArchivos } from './archivosLocales';
@@ -329,6 +330,8 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
     return resumen;
   }
 
+  // Equipos cuya foto del informe a mano se envió en esta vuelta: al final se pide a la IA que lea sus datos
+  const informes = new Map<number, number>();
   for (const p of lista) {
     const que = `"${p.nombreEvidencia}" de ${p.equipo} (${p.numeroOs})`;
     if (!archivoExiste(p.archivo) || !archivoExiste(p.cuadro)) {
@@ -349,6 +352,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
       }, { capturadoEn: p.capturadoEn, intentos: p.intentos });
       await quitar(p.idLocal);
       resumen.enviadas++;
+      if (p.codigo === 'informe' && r.estado !== 'rechazada') informes.set(p.idOsEquipo, p.idOs);
       if (r.estado === 'rechazada') {
         resumen.avisos.push(`La IA rechazó la toma de ${que}: ${r.motivoRechazo ?? 'no se pudo validar'}. Repítela o acéptala con un motivo desde el Registro fotográfico.`);
       }
@@ -375,6 +379,9 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
       }
     }
   }
+
+  // En segundo plano y sin avisar si falla: la lectura también se puede pedir desde Variables ambientales o Ensayos
+  for (const [idOsEquipo, idOs] of informes) void leerInformeFisico(token, idOs, idOsEquipo).catch(() => undefined);
 
   resumen.pendientes = (await capturasPendientes(idUsuario)).length;
   avisarCambio();

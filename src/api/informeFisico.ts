@@ -2,12 +2,13 @@ import { entorno } from '@/config/entorno';
 import { solicitar } from './cliente';
 
 /**
- * Lectura con IA de la foto del INFORME A MANO (formato de campo «Cabecera del informe»).
+ * Lectura con IA de la foto del INFORME A MANO (formato de campo «Cabecera del informe» u otros formatos).
  *   GET  api/movil/servicios/{idOs}/equipos/{idOsEquipo}/informe-fisico/lectura → SP_ObtenerLecturaInformeFisicoMovil (la última lectura; null si aún no se leyó)
  *   POST api/movil/servicios/{idOs}/equipos/{idOsEquipo}/informe-fisico/lectura → lee con IA las hojas vigentes del informe (SP_ObtenerHojasInformeFisicoMovil + Gemini
  *        + SP_GuardarLecturaInformeFisicoMovil). Límite: 5 lecturas por equipo cada 10 minutos. Exige conexión.
  * La IA solo PROPONE: la app pone los valores en Variables ambientales y Ensayos y el técnico los revisa y guarda como siempre (el servidor vuelve a validar y calcula
- * error, EMP y conformidad). Error E, EMP y Resultado escritos a mano no se leen.
+ * error, EMP y conformidad). Error E, EMP y Resultado escritos a mano no se leen. Si la hoja trae el pesaje «Antes» y «Después», el técnico
+ * elige cuál usar (por defecto «Después», tras el ajuste). Temperatura y humedad solo se leen si están escritas en la hoja.
  */
 
 export interface VariablesLeidas {
@@ -20,7 +21,10 @@ export interface VariablesLeidas {
 
 export interface CargaPesajeLeida {
   carga: number | null;
+  /** Si la hoja trae «Antes» y «Después», es la de «Después». */
   indicacion: number | null;
+  /** Indicación «Antes» del ajuste, si la hoja la trae. */
+  indicacionAntes?: number | null;
 }
 
 export interface GrupoExcentricidadLeido {
@@ -34,6 +38,8 @@ export interface EnsayosLeidos {
   formaPlato: 'rectangular' | 'circular' | 'triangular' | null;
   pesaje: CargaPesajeLeida[];
   excentricidad: GrupoExcentricidadLeido[];
+  /** Unidad en que se escribieron las cargas (mg, g, kg, t), si está en la hoja. */
+  unidad?: string | null;
 }
 
 export interface ContenidoInformeFisico {
@@ -85,6 +91,28 @@ export function variablesPropuestas(c: ContenidoInformeFisico): { temperatura: n
 export const tieneVariables = (c: ContenidoInformeFisico): boolean => variablesPropuestas(c).temperatura !== null || variablesPropuestas(c).humedad !== null;
 export const tieneEnsayos = (c: ContenidoInformeFisico): boolean => c.ensayos.pesaje.length > 0 || c.ensayos.excentricidad.length > 0;
 
+export type Medicion = 'despues' | 'antes';
+
+export const tieneAntes = (c: ContenidoInformeFisico): boolean => c.ensayos.pesaje.some((p) => (p.indicacionAntes ?? null) !== null);
+
+const GRAMOS: Record<string, number> = { mg: 0.001, g: 1, kg: 1000, t: 1_000_000 };
+
+/**
+ * Lecturas a poner en Ensayos: la fila elegida del pesaje («Después» o «Antes») y la excentricidad. Si la hoja está en una unidad distinta a la del equipo
+ * (p. ej. g y el equipo en kg) se convierten y `conversion` lo dice, para que el técnico lo revise.
+ */
+export function ensayosPropuestos(c: ContenidoInformeFisico, medicion: Medicion, unidadEquipo: string) {
+  const origen = (c.ensayos.unidad ?? '').trim().toLowerCase();
+  const destino = unidadEquipo.trim().toLowerCase();
+  const factor = origen && origen !== destino && GRAMOS[origen] && GRAMOS[destino] ? GRAMOS[origen] / GRAMOS[destino] : 1;
+  const valor = (v: number | null | undefined): number | null => (v === null || v === undefined ? null : Number((v * factor).toFixed(6)));
+  return {
+    pesaje: c.ensayos.pesaje.map((p) => ({ carga: valor(p.carga), indicacion: valor(medicion === 'antes' ? p.indicacionAntes : p.indicacion) })),
+    excentricidad: c.ensayos.excentricidad.map((g) => ({ carga: valor(g.carga), lecturas: g.lecturas.map(valor) })),
+    conversion: factor === 1 ? null : `La hoja está en ${origen} y el equipo en ${destino}: los valores se convirtieron.`,
+  };
+}
+
 // ── Modo demo ──────────────────────────────────────────────────────────────────────────────
 const LECTURA_DEMO: LecturaInformeFisico = {
   idLectura: 1,
@@ -97,11 +125,12 @@ const LECTURA_DEMO: LecturaInformeFisico = {
     ensayos: {
       patron: 'Juego M1 · PA-A v3',
       formaPlato: 'rectangular',
+      unidad: 'kg',
       pesaje: [
-        { carga: 375, indicacion: 375 },
-        { carga: 750, indicacion: 750.5 },
-        { carga: 1500, indicacion: 1500.5 },
-        { carga: 3000, indicacion: 3001 },
+        { carga: 375, indicacionAntes: 374.5, indicacion: 375 },
+        { carga: 750, indicacionAntes: 749, indicacion: 750.5 },
+        { carga: 1500, indicacionAntes: 1498.5, indicacion: 1500.5 },
+        { carga: 3000, indicacionAntes: 2997, indicacion: 3001 },
       ],
       excentricidad: [{ carga: 1000, lecturas: [1000, 1000.5, 999.5, 1000, null] }],
     },

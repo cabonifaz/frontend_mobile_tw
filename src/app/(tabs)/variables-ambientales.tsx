@@ -30,6 +30,12 @@ import { TEXTO_EN_TELEFONO, pendienteDe, trabajoConPendientes } from '@/utilidad
  *    Ensayos se habilita igual y se envían solas al volver la señal (el servidor no duplica un reenvío: reconoce la misma hora de captura).
  */
 export default function PantallaVariablesAmbientales() {
+  // La pantalla queda montada en la barra: una instancia por equipo, para que lo escrito o traído del informe de un equipo no aparezca en otro
+  const { id, equipo } = useLocalSearchParams<{ id?: string; equipo?: string }>();
+  return <VariablesDelEquipo key={`${id ?? ''}|${equipo ?? ''}`} />;
+}
+
+function VariablesDelEquipo() {
   const { sesion } = useSesion();
   const usuario = sesion?.usuario;
   const d = useDiseno();
