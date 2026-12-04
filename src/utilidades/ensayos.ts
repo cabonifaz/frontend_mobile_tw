@@ -69,10 +69,10 @@ export function formatoMiles(n: number | null | undefined): string {
   return `${r < 0 ? '-' : ''}${miles}${dec ? `.${dec}` : ''}`;
 }
 
-/** d y e: en gramos cuando son menores a 1 kg (0.001 kg → "1 g"), si no en la unidad de trabajo. */
+/** d y e: SIEMPRE en la unidad de trabajo (kg), igual que la capacidad máxima; los valores pequeños sin redondear a 4 decimales. */
 export function formatoDivision(n: number | null | undefined, unidad: string): string {
   if (n == null || !Number.isFinite(n)) return '—';
-  return unidad === 'kg' && n > 0 && n < 1 ? `${formatoMiles(Math.round(n * 1e7) / 1e4)} g` : `${formatoMiles(n)} ${unidad}`;
+  return `${n > 0 && n < 1 ? n.toFixed(7).replace(/\.?0+$/, '') : formatoMiles(n)} ${unidad}`;
 }
 
 /** "+5", "−2", "0". */

@@ -4,7 +4,7 @@ import { conRespaldo, leerRespaldo, type ConRespaldo } from './respaldo';
 import type { CabeceraInforme } from './informe';
 import type { Objetivos } from './ruta';
 import type { TrabajoEquipo } from './trabajo';
-import { numeroDeTexto } from '@/utilidades/trabajoPendiente';
+import { pesoEnKg } from '@/utilidades/pesos';
 import { equipoEnEjecucionLocal } from './estadoLocal';
 import { calcularPesaje, empDe, evaluar, type FormaPlato } from '@/utilidades/ensayos';
 
@@ -116,16 +116,13 @@ export async function obtenerEnsayosConRespaldo(token: string, idUsuario: number
   }
 }
 
-/** "80 000 kg" → "kg"; sin unidad en el texto se asume kg. */
-const unidadDeTexto = (t: string | null | undefined): string => /[a-zA-Z]+\s*$/.exec((t ?? '').trim())?.[0].toLowerCase() ?? 'kg';
-
 /**
  * Ensayos vacíos del equipo armados en el teléfono (clase, e, d y capacidad salen de la cabecera del informe). Solo sirve para registrar sin señal: el servidor vuelve a
  * calcular E, EMP y conformidad al recibirlos. puedeRegistrar sale como en el trabajo del equipo descargado.
  */
 export function ensayosDesdeCabecera(cab: CabeceraInforme, trabajo: TrabajoEquipo, numero: number = 1): Ensayos | null {
   const t = trabajo.cabecera;
-  const e = numeroDeTexto(cab.datos.e ?? cab.datos.d);
+  const e = pesoEnKg(cab.datos.e ?? cab.datos.d, cab.datos.capacidadMax);
   return {
     cabecera: {
       idOs: t.idOs,
@@ -133,10 +130,10 @@ export function ensayosDesdeCabecera(cab: CabeceraInforme, trabajo: TrabajoEquip
       numeroOs: t.numeroOs,
       nombre: t.nombre,
       numero,
-      unidad: unidadDeTexto(cab.datos.capacidadMax),
+      unidad: 'kg',
       clase: cab.datos.clase,
-      capMaxima: numeroDeTexto(cab.datos.capacidadMax),
-      d: numeroDeTexto(cab.datos.d),
+      capMaxima: pesoEnKg(cab.datos.capacidadMax),
+      d: pesoEnKg(cab.datos.d, cab.datos.capacidadMax),
       e,
       evaluable: !!cab.datos.clase && e !== null,
       formaPlato: 'rectangular',

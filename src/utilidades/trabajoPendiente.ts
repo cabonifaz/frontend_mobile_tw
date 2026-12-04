@@ -4,6 +4,7 @@ import type { CabeceraInforme, Falla, GuardarCabecera, LecturaGeneral, LecturaPr
 import type { EtapaTrabajo, NuevasVariables, TrabajoEquipo } from '@/api/trabajo';
 import { evaluar } from '@/utilidades/ensayos';
 import { pendientesPreInforme } from '@/utilidades/informe';
+import { pesoEnKg } from '@/utilidades/pesos';
 import { etapaResuelta, textoNumero } from '@/utilidades/trabajo';
 
 /**
@@ -114,12 +115,6 @@ export function ensayosConPendientes(base: Ensayos, pendientes: readonly Trabajo
 
 // ── Cabecera del informe ─────────────────────────────────────────────────────────────────────────────
 
-/** "10 kg" / "0,5 g" → 10 / 0.5 (la división e del equipo viene como texto en la cabecera). */
-export function numeroDeTexto(texto: string | null | undefined): number | null {
-  const n = Number((texto ?? '').replace(/[^\d.,]/g, '').replace(',', '.'));
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
 function lecturasGenerales(lista: { carga: number | null; indicacion: number | null }[], clase: string | null, e: number | null): LecturaGeneral[] {
   return lista.map((p, i) => {
     const ev = evaluar(clase, e, p.carga, p.indicacion);
@@ -145,7 +140,7 @@ export function cabeceraConPendientes(base: CabeceraInforme, pendientes: readonl
   if (!pc && !pe) return base;
   let c = base;
   const clase = c.datos.clase;
-  const e = numeroDeTexto(c.datos.e ?? c.datos.d);
+  const e = pesoEnKg(c.datos.e ?? c.datos.d, c.datos.capacidadMax);
 
   if (pe) c = { ...c, pruebasGenerales: pruebasGeneralesDe(pe.cuerpo as GuardarEnsayos, clase, e) };
   if (!pc) return c;

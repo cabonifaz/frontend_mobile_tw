@@ -51,6 +51,7 @@ import {
   textoSeveridad,
   type FallaEditable,
 } from '@/utilidades/informe';
+import { pesoEnKg } from '@/utilidades/pesos';
 import { leerNumero, textoNumero } from '@/utilidades/trabajo';
 import { TEXTO_EN_TELEFONO, cabeceraConPendientes, pendienteDe } from '@/utilidades/trabajoPendiente';
 
@@ -139,8 +140,9 @@ export default function PantallaCabeceraInforme() {
 
   // ── Valores en pantalla = lo editado o, si no se tocó, lo del servidor ──
   const clase = cab?.datos.clase ?? null;
-  const eDiv = leerNumero((cab?.datos.e ?? cab?.datos.d ?? '').replace(/[^\d.,]/g, '').replace(',', '.'));
-  const unidad = (cab?.datos.capacidadMax ?? cab?.datos.d ?? '').match(/[A-Za-z]+/)?.[0]?.toLowerCase() ?? 'kg';
+  // Igual que el servidor: e y las lecturas de las pruebas se trabajan en kg, cualquiera sea la unidad escrita en el equipo o el suministro
+  const eDiv = pesoEnKg(cab?.datos.e ?? cab?.datos.d, cab?.datos.capacidadMax);
+  const unidad = 'kg';
   const resp = {
     nombre: ed.respNombre ?? cab?.datos.responsableNombre ?? '',
     cargo: ed.respCargo ?? cab?.datos.responsableCargo ?? '',
