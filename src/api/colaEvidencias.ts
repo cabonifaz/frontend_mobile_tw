@@ -49,6 +49,8 @@ export interface CapturaPendiente {
   intentos: number;
   /** Solo en la evidencia «QR»: lo que leyó la cámara (no lleva archivo). El servidor lo compara con el equipo al enviarla. */
   qrTexto?: string | null;
+  /** Comentario opcional escrito sin señal: se envía junto con la foto. */
+  comentario?: string | null;
 }
 
 /** ¿Se puede guardar una captura en el teléfono? */
@@ -212,6 +214,17 @@ async function quitar(idLocal: string) {
   await persistirIndice(m);
 }
 
+/** Escribe, cambia o borra ('') el comentario de una toma que todavía está en el teléfono. */
+export async function comentarCapturaPendiente(idLocal: string, comentario: string): Promise<void> {
+  const m = await cargar();
+  const p = m.get(idLocal);
+  if (!p) throw new Error('La foto ya se envió. Cierra esta ventana y escribe el comentario en la foto del panel.');
+  const actualizada: CapturaPendiente = { ...p, comentario: comentario.trim() || null };
+  m.set(idLocal, actualizada);
+  await guardar(claveDe(idLocal), JSON.stringify(actualizada));
+  avisarCambio();
+}
+
 /** Quita de la cola una toma que todavía no se envió (por ejemplo una foto adicional en cola que el técnico descarta). */
 export async function descartarCapturaPendiente(idLocal: string): Promise<void> {
   await quitar(idLocal);
@@ -332,7 +345,10 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
 
   // Equipos cuya foto del informe a mano se envió en esta vuelta: al final se pide a la IA que lea sus datos
   const informes = new Map<number, number>();
-  for (const p of lista) {
+  for (const enLista of lista) {
+    // Se relee de la cola: mientras se enviaban las anteriores se pudo descartar la toma o cambiar su comentario
+    const p = (await cargar()).get(enLista.idLocal);
+    if (!p) continue;
     const que = `"${p.nombreEvidencia}" de ${p.equipo} (${p.numeroOs})`;
     if (!archivoExiste(p.archivo) || !archivoExiste(p.cuadro)) {
       await quitar(p.idLocal);
@@ -349,6 +365,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
         capturadoEn: p.capturadoEn,
         duracionSeg: p.duracionSeg ?? undefined,
         qrTexto: p.qrTexto ?? undefined,
+        comentario: p.comentario ?? undefined,
       }, { capturadoEn: p.capturadoEn, intentos: p.intentos });
       await quitar(p.idLocal);
       resumen.enviadas++;

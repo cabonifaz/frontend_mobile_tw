@@ -10,6 +10,8 @@ export const DURACION_MIN_SEG = 3;
 export const DURACION_MAX_SEG = 5;
 export const MIN_MOTIVO_FORZAR = 3;
 export const MAX_MOTIVO_FORZAR = 300;
+/** Comentario opcional de una foto (mismo tope que el servidor). */
+export const MAX_COMENTARIO = 200;
 
 /** Aprobada por la IA, forzada por el técnico o sin validar (IA no disponible): cuenta para "Guardar y volver". */
 export function estaCompleta(e: Pick<Evidencia, 'estado'>): boolean {

@@ -6,14 +6,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { leerInformeFisico } from '@/api/informeFisico';
-import { capturarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
-import { descartarCapturaPendiente, guardarCapturaPendiente, programarBajaAdicional, puedeGuardarSinConexion, puedeProgramarBaja, sincronizarEvidencias, type CapturaPendiente } from '@/api/colaEvidencias';
+import { capturarEvidencia, comentarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
+import { comentarCapturaPendiente, descartarCapturaPendiente, guardarCapturaPendiente, programarBajaAdicional, puedeGuardarSinConexion, puedeProgramarBaja, sincronizarEvidencias, type CapturaPendiente } from '@/api/colaEvidencias';
 import { evaluarQrLocal } from '@/utilidades/qrEquipo';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { CamaraApp } from '@/componentes/CamaraApp';
 import { CapturaEvidencia } from '@/componentes/CapturaEvidencia';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { ModalComentario } from '@/componentes/ModalComentario';
 import { useBajasAdicionales, useCapturasPendientes } from '@/hooks/useCapturasPendientes';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
@@ -58,6 +59,8 @@ export default function PantallaRegistroFotografico() {
   const [captura, setCaptura] = useState<{ evidencia: Evidencia; pagina: number } | null>(null);
   const [escaner, setEscaner] = useState(false);
   const [abierta, setAbierta] = useState<string | null>(null);
+  /** Foto cuyo comentario se está escribiendo: ya subida (idEvidencia) o aún en el teléfono (idLocal). */
+  const [comentando, setComentando] = useState<Comentable | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (token) => {
@@ -171,6 +174,19 @@ export default function PantallaRegistroFotografico() {
         },
       },
     ]);
+  }
+
+  async function guardarComentario(destino: Comentable, texto: string) {
+    if (destino.idLocal) return comentarCapturaPendiente(destino.idLocal, texto);
+    if (!sesion || !c || destino.idEvidencia === undefined) return;
+    try {
+      await comentarEvidencia(sesion.token, c.idOs, c.idOsEquipo, destino.idEvidencia, texto);
+    } catch (e) {
+      if (e instanceof ErrorApi && e.estadoHttp === 0) throw new Error('Sin conexión: el comentario de una foto ya enviada se guarda con señal.');
+      throw e;
+    }
+    await recargar();
+    setPanel(null);
   }
 
   async function leerInformeEnSegundoPlano() {
@@ -347,6 +363,9 @@ export default function PantallaRegistroFotografico() {
                   token={token}
                   onTocar={() => tocar(e)}
                   onDetalles={() => setAbierta((v) => (v === e.codigo ? null : e.codigo))}
+                  pendiente={pendientes.find((p) => p.codigo === e.codigo && p.pagina === 1)}
+                  puedeComentar={c.puedeRegistrar}
+                  onComentar={setComentando}
                 />
               ))}
             </View>
@@ -360,6 +379,8 @@ export default function PantallaRegistroFotografico() {
               token={token}
               onAgregar={agregarAdicional}
               onQuitar={quitarAdicional}
+              puedeComentar={c.puedeRegistrar}
+              onComentar={setComentando}
             />
 
             <Pressable
@@ -399,9 +420,25 @@ export default function PantallaRegistroFotografico() {
           }}
         />
       )}
+      {comentando && (
+        <ModalComentario
+          titulo={comentando.titulo}
+          inicial={comentando.texto}
+          onGuardar={(texto) => guardarComentario(comentando, texto)}
+          onCerrar={() => setComentando(null)}
+        />
+      )}
       <CamaraApp visible={escaner} modo="qr" onCerrar={() => setEscaner(false)} onQr={(t) => void alLeerQr(t)} />
     </SafeAreaView>
   );
+}
+
+/** Foto a la que se le puede escribir un comentario. */
+interface Comentable {
+  titulo: string;
+  texto: string;
+  idEvidencia?: number;
+  idLocal?: string;
 }
 
 function TarjetaEvidencia(props: {
@@ -414,8 +451,21 @@ function TarjetaEvidencia(props: {
   token: string;
   onTocar: () => void;
   onDetalles: () => void;
+  /** Toma de esta evidencia que sigue en el teléfono. */
+  pendiente?: CapturaPendiente;
+  puedeComentar: boolean;
+  onComentar: (c: Comentable) => void;
 }) {
   const { e } = props;
+  // Solo las fotos llevan comentario. Si hay una toma en cola, el comentario es el de esa toma (es la última)
+  const comentable: Comentable | null =
+    e.medio !== 'foto'
+      ? null
+      : props.pendiente
+        ? { titulo: e.nombre, texto: props.pendiente.comentario ?? '', idLocal: props.pendiente.idLocal }
+        : e.idEvidencia !== null
+          ? { titulo: e.nombre, texto: e.comentario ?? '', idEvidencia: e.idEvidencia }
+          : null;
   const completa = estaCompleta(e);
   // Una evidencia aún no completa con su toma en cola se muestra EN COLA; si ya estaba completa conserva su estado y avisa de la nueva toma
   const et = props.enCola && !completa ? ETIQUETA_EN_COLA : etiquetaEvidencia(e);
@@ -461,6 +511,22 @@ function TarjetaEvidencia(props: {
         </View>
         {props.enCola && completa && <Text style={estilos.nuevaEnCola}>Nueva toma en cola</Text>}
       </Pressable>
+
+      {comentable && (props.puedeComentar || !!comentable.texto) && (
+        <Pressable
+          onPress={() => props.onComentar(comentable)}
+          disabled={!props.puedeComentar}
+          style={estilos.comentario}
+          accessibilityRole="button"
+          accessibilityLabel={`Comentario de ${e.nombre}`}
+          testID={`comentario-${e.codigo}`}
+        >
+          <Ionicons name="chatbubble-ellipses-outline" size={18} color={colores.primario} />
+          <Text style={[estilos.comentarioTexto, !comentable.texto && { color: colores.primario, fontWeight: '700' }]} numberOfLines={props.abierta ? undefined : 3}>
+            {comentable.texto || 'Comentar'}
+          </Text>
+        </Pressable>
+      )}
 
       {conDetalles && (
         <>
@@ -517,8 +583,16 @@ function SeccionAdicionales(props: {
   token: string;
   onAgregar: () => void;
   onQuitar: (f: FotoAdicional) => void;
+  puedeComentar: boolean;
+  onComentar: (c: Comentable) => void;
 }) {
   const enCola = props.cola.length;
+  // Las fotos en cola siguen la numeración de las ya subidas
+  const ultimo = props.fotos.at(-1)?.numero ?? 0;
+  const comentables: (Comentable & { numero: number })[] = [
+    ...props.fotos.map((f) => ({ numero: f.numero, titulo: `Foto adicional ${f.numero}`, texto: f.comentario ?? '', idEvidencia: f.idEvidencia })),
+    ...props.cola.map((p, i) => ({ numero: ultimo + i + 1, titulo: `Foto adicional ${ultimo + i + 1} (en cola)`, texto: p.comentario ?? '', idLocal: p.idLocal })),
+  ];
   return (
     <View style={estilos.adicionales} testID="fotos-adicionales">
       <View style={estilos.adicionalesCabecera}>
@@ -572,6 +646,26 @@ function SeccionAdicionales(props: {
           ))}
         </View>
       )}
+
+      {comentables
+        .filter((x) => props.puedeComentar || !!x.texto)
+        .map((x) => (
+          <Pressable
+            key={x.idLocal ?? x.idEvidencia}
+            onPress={() => props.onComentar(x)}
+            disabled={!props.puedeComentar}
+            style={estilos.comentario}
+            accessibilityRole="button"
+            accessibilityLabel={`Comentario de la foto adicional ${x.numero}`}
+            testID={`comentario-adicional-${x.numero}`}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={18} color={colores.primario} />
+            <Text style={estilos.comentarioTexto}>
+              <Text style={{ fontWeight: '800' }}>{x.numero}. </Text>
+              {x.texto || <Text style={{ color: colores.primario, fontWeight: '700' }}>Comentar</Text>}
+            </Text>
+          </Pressable>
+        ))}
 
       <Pressable
         onPress={props.onAgregar}
@@ -630,6 +724,8 @@ const estilos = StyleSheet.create({
   insigniaTexto: { color: colores.blanco, fontWeight: '800', fontSize: 13 },
   nombre: { fontSize: 17.5, fontWeight: '800', color: colores.titulo, marginTop: 10 },
   descripcion: { fontSize: 14.5, color: colores.textoSecundario, marginTop: 2, minHeight: 20 },
+  comentario: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingTop: 10, minHeight: 34 },
+  comentarioTexto: { flex: 1, fontSize: 14.5, color: colores.titulo, lineHeight: 20 },
   verDetalles: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8 },
   verDetallesTexto: { color: colores.primario, fontWeight: '700', fontSize: 16 },
   dato: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, paddingVertical: 12, borderTopWidth: 1, borderTopColor: '#F1E7B8' },

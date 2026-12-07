@@ -4,9 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
-import { capturarEvidencia, forzarEvidencia, type CabeceraEvidencias, type CodigoEvidencia, type Evidencia, type Evidencias, type ResultadoEvidencia } from '@/api/evidencias';
-import { guardarCapturaPendiente, puedeGuardarSinConexion } from '@/api/colaEvidencias';
+import { capturarEvidencia, comentarEvidencia, forzarEvidencia, type CabeceraEvidencias, type CodigoEvidencia, type Evidencia, type Evidencias, type ResultadoEvidencia } from '@/api/evidencias';
+import { comentarCapturaPendiente, guardarCapturaPendiente, puedeGuardarSinConexion } from '@/api/colaEvidencias';
 import { Boton } from '@/componentes/Boton';
+import { ModalComentario } from '@/componentes/ModalComentario';
 import { useUbicacion } from '@/hooks/useUbicacion';
 import { CALIDAD_FOTO, elegirTamanoFoto } from '@/utilidades/camara';
 import { colores, radios } from '@/tema/colores';
@@ -86,6 +87,10 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   const [hubo, setHubo] = useState(false);
   /** La toma quedó guardada en el teléfono esperando señal (la IA la valida al enviarla). */
   const [enCola, setEnCola] = useState(false);
+  /** Comentario opcional de la foto que se acaba de tomar, y dónde quedó la toma si está en cola. */
+  const [comentario, setComentario] = useState('');
+  const [comentando, setComentando] = useState(false);
+  const [idEnCola, setIdEnCola] = useState<string | null>(null);
   /** Causa técnica del último fallo al enviar (excepción, ruta, tiempos): se le pasa a soporte. */
   const [detalle, setDetalle] = useState<string | null>(null);
   const inicioGrabacion = useRef(0);
@@ -132,7 +137,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
       // Sin señal: la toma se guarda en el teléfono y se envía a la IA sola al volver la conexión (no cuenta como completa hasta entonces)
       if (e instanceof ErrorApi && e.estadoHttp === 0 && puedeGuardarSinConexion()) {
         try {
-          await guardarCapturaPendiente({
+          const pendiente = await guardarCapturaPendiente({
             idUsuario,
             idOs: cabecera.idOs,
             idOsEquipo: cabecera.idOsEquipo,
@@ -148,6 +153,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
             duracionSeg: dur,
           });
           setHubo(true);
+          setIdEnCola(pendiente.idLocal);
           setEnCola(true);
           setFase('resultado');
           return;
@@ -230,7 +236,27 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
     }
   }
 
+  async function guardarComentario(texto: string) {
+    if (enCola && idEnCola) await comentarCapturaPendiente(idEnCola, texto);
+    else if (resultado) await comentarEvidencia(token, cabecera.idOs, cabecera.idOsEquipo, resultado.idEvidencia, texto);
+    setComentario(texto);
+  }
+
+  const botonComentario = !esVideo && (
+    <Pressable onPress={() => setComentando(true)} style={estilos.comentario} accessibilityRole="button" testID="comentar-foto">
+      <Ionicons name={comentario ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'} size={20} color="#93C5FD" />
+      <Text style={estilos.comentarioTexto} numberOfLines={2}>
+        {comentario || 'Agregar comentario (opcional)'}
+      </Text>
+      {!!comentario && <Ionicons name="create-outline" size={18} color="#93C5FD" />}
+    </Pressable>
+  );
+
   function repetir() {
+    // La nueva toma es otra foto: empieza sin comentario
+    setComentario('');
+    setComentando(false);
+    setIdEnCola(null);
     setEnCola(false);
     setDetalle(null);
     setResultado(null);
@@ -434,6 +460,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                       : 'Se enviará sola a la IA cuando haya conexión (con la hora y el GPS de esta toma). Hasta que la IA la valide, la evidencia NO cuenta como completa.'}
                   </Text>
                 </View>
+                {botonComentario}
                 <View style={estilos.botones}>
                   <Pressable onPress={repetir} style={[estilos.boton, estilos.botonBorde]} accessibilityRole="button" testID="repetir-en-cola">
                     <Text style={[estilos.botonTexto, { color: colores.blanco }]}>{esVideo ? 'Grabar de nuevo' : esAdicional ? 'Otra foto' : 'Tomar de nuevo'}</Text>
@@ -483,6 +510,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                 ) : (
                   <>
                     <Detalle codigo={codigo} datos={datos} coincide={resultado.coincide} numeroRq={resultado.numeroRq} duracion={duracion} omitida={resultado.estado === 'omitida'} />
+                    {botonComentario}
                     <View style={estilos.botones}>
                       {esAdicional ? (
                         <Pressable onPress={repetir} style={[estilos.boton, estilos.botonBorde]} accessibilityRole="button" testID="otra-foto-adicional">
@@ -520,6 +548,15 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
             )}
           </View>
         </View>
+      )}
+
+      {comentando && (
+        <ModalComentario
+          titulo={codigo === 'informe' && paginaActual > 1 ? `${evidencia.nombre} · hoja ${paginaActual}` : evidencia.nombre}
+          inicial={comentario}
+          onGuardar={guardarComentario}
+          onCerrar={() => setComentando(false)}
+        />
       )}
 
       {/* Evidencia rechazada */}
@@ -711,6 +748,8 @@ const estilos = StyleSheet.create({
   barraRelleno: { height: '100%', backgroundColor: '#F59E0B' },
   barraMarca: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: colores.blanco },
   barraEtiquetas: { flexDirection: 'row', justifyContent: 'space-between' },
+  comentario: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, borderWidth: 1, borderColor: '#334155', borderRadius: radios.boton, paddingHorizontal: 12, paddingVertical: 8 },
+  comentarioTexto: { flex: 1, color: '#E2E8F0', fontSize: 15 },
   motivoIa: { color: colores.blanco, fontSize: 15.5, lineHeight: 22 },
   botones: { flexDirection: 'row', gap: 10 },
   boton: { flex: 1, minHeight: 52, borderRadius: radios.boton, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8 },

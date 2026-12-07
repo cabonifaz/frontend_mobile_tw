@@ -23,6 +23,7 @@ export interface FotoAdicional {
   /** 1, 2, 3… en el orden en que se tomaron. */
   numero: number;
   capturadaEn: string | null;
+  comentario?: string | null;
 }
 export type EstadoEvidencia = 'pendiente' | 'aprobada' | 'rechazada' | 'forzada' | 'omitida';
 
@@ -69,6 +70,8 @@ export interface Evidencia {
   enviadaTarde?: boolean;
   recibidaEn?: string | null;
   retrasoSeg?: number;
+  /** Comentario opcional que el técnico escribió en la foto. Un back anterior no lo envía. */
+  comentario?: string | null;
 }
 
 export interface CabeceraEvidencias {
@@ -122,6 +125,8 @@ export interface CapturaEvidencia {
   duracionSeg?: number;
   /** Contenido leído del QR del equipo. */
   qrTexto?: string;
+  /** Comentario escrito sin señal: viaja con la foto. Con señal se guarda aparte (`comentarEvidencia`). */
+  comentario?: string;
 }
 
 export interface ResultadoEvidencia {
@@ -169,6 +174,7 @@ export async function capturarEvidencia(token: string, idOs: number, idOsEquipo:
   }
   if (c.duracionSeg !== undefined) form.append('duracionSeg', c.duracionSeg.toFixed(1));
   if (c.qrTexto) form.append('qrTexto', c.qrTexto);
+  if (c.comentario) form.append('comentario', c.comentario);
   if (c.archivoUri) {
     const video = c.codigo === 'encendido';
     await agregarArchivo(form, 'archivo', c.archivoUri, video ? 'encendido.mp4' : `${c.codigo}.jpg`, video ? 'video/mp4' : 'image/jpeg');
@@ -193,6 +199,16 @@ export async function forzarEvidencia(
     cuerpo: { motivo: motivo.trim() },
   });
   return { mensaje: r.mensaje, evidencias: r.datos ?? null };
+}
+
+/** Escribe, cambia o borra ('') el comentario de una foto ya subida. Solo con el equipo en ejecución. */
+export async function comentarEvidencia(token: string, idOs: number, idOsEquipo: number, idEvidencia: number, comentario: string): Promise<void> {
+  if (entorno.usarMock) return mockEvidencias.comentar(idEvidencia, comentario);
+  await solicitar<Evidencias>(`${ruta(idOs, idOsEquipo)}/${encodeURIComponent(String(idEvidencia))}/comentario`, {
+    token,
+    metodo: 'PUT',
+    cuerpo: { comentario: comentario.trim() },
+  });
 }
 
 /** Quita una foto adicional (solo con el equipo en ejecución; las 9 evidencias del panel no se quitan). Devuelve el panel actualizado. */
@@ -283,6 +299,14 @@ const mockEvidencias = {
     });
     return { idEvidencia: id, estado: rechaza ? 'rechazada' : 'aprobada', motivoRechazo: rechaza ? motivo : null, intento: n, coincide: c.codigo === 'placa' && !rechaza ? true : null,
       numeroRq: 'RQ-000245', datosIa: datos, mensaje: rechaza ? 'La IA rechazó la toma.' : 'Evidencia guardada y validada por la IA.' };
+  },
+  async comentar(idEvidencia: number, comentario: string) {
+    await esperar(250);
+    const texto = comentario.trim() || null;
+    adicionalesDemo = adicionalesDemo.map((a) => (a.idEvidencia === idEvidencia ? { ...a, comentario: texto } : a));
+    for (const [k, e] of demo) {
+      if (e.idEvidencia === idEvidencia) demo.set(k, { ...e, comentario: texto });
+    }
   },
   async quitarAdicional(idOs: number, idOsEquipo: number, idEvidencia: number) {
     await esperar(250);
