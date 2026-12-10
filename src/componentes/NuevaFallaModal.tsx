@@ -8,7 +8,7 @@ import { Aviso } from '@/componentes/Aviso';
 import { CamaraApp } from '@/componentes/CamaraApp';
 import { Selector } from '@/componentes/Selector';
 import { colores, radios } from '@/tema/colores';
-import { formatoMiles } from '@/utilidades/ensayos';
+import { AVISO_INDICACION_ENTERA, admiteDecimales, formatoMiles, indicacionInvalida, limpiarIndicacion } from '@/utilidades/ensayos';
 import {
   MAX_DESCRIPCION_FALLA,
   MAX_FOTOS_FALLA,
@@ -74,7 +74,7 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
   );
 
   function guardar() {
-    const mensaje = errorFalla(f);
+    const mensaje = errorFalla(f) ?? (f.lecturas.some((l) => indicacionInvalida(l.indicacion, e)) ? AVISO_INDICACION_ENTERA : null);
     if (mensaje) return setError(mensaje);
     cerrada.current = true;
     onGuardar(f);
@@ -96,7 +96,7 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
   }
 
   const actualizarLectura = (i: number, campo: 'carga' | 'indicacion', texto: string) =>
-    campo === 'carga' ? setF((x) => conCarga(x, i, texto)) : setF((x) => ({ ...x, lecturas: x.lecturas.map((l, j) => (j === i ? { ...l, indicacion: texto } : l)) }));
+    campo === 'carga' ? setF((x) => conCarga(x, i, texto)) : setF((x) => ({ ...x, lecturas: x.lecturas.map((l, j) => (j === i ? { ...l, indicacion: limpiarIndicacion(texto, l.indicacion, e) } : l)) }));
 
   return (
     <SafeAreaView style={estilos.hoja} edges={['bottom']}>
@@ -201,7 +201,7 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
                     <TextInput
                       value={l.indicacion}
                       onChangeText={(t) => actualizarLectura(i, 'indicacion', t)}
-                      keyboardType="decimal-pad"
+                      keyboardType={admiteDecimales(e) ? 'decimal-pad' : 'number-pad'}
                       placeholder="0"
                       placeholderTextColor={colores.placeholder}
                       style={[estilos.entrada, { flex: 1.1 }]}

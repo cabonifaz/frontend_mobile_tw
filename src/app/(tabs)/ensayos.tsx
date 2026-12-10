@@ -34,7 +34,11 @@ import {
   formatoError,
   formatoMiles,
   iniciales,
+  AVISO_INDICACION_ENTERA,
+  admiteDecimales,
+  hayIndicacionInvalida,
   leerLectura,
+  limpiarIndicacion,
   motivoNoFinaliza,
   posicionesDe,
   resumenExcentricidad,
@@ -281,6 +285,7 @@ function Contenido(props: {
     setMensaje(null);
     const cuerpo = construir(finalizar, motivoError);
     if (!cuerpo) return setMensaje({ tipo: 'error', texto: 'Indica la carga de cada fila de pesaje y de excentricidad.' });
+    if (hayIndicacionInvalida(e, pesaje, grupos)) return setMensaje({ tipo: 'error', texto: AVISO_INDICACION_ENTERA });
     setOcupado(true);
     try {
       // HU-18: sin señal el ensayo queda en el teléfono (`r.datos` trae los ensayos con E, EMP y conformidad calculados aquí)
@@ -465,7 +470,7 @@ function Contenido(props: {
               <FilaTabla
                 key={i}
                 carga={{ valor: p.carga, onCambio: (t) => setPesaje((ps) => ps.map((x, j) => (j === i ? { ...x, carga: t } : x))), clave: `p-${i}-l` }}
-                indicacion={{ valor: p.indicacion, onCambio: (t) => setPesaje((ps) => ps.map((x, j) => (j === i ? { ...x, indicacion: t } : x))), clave: `p-${i}-i` }}
+                indicacion={{ valor: p.indicacion, entero: !admiteDecimales(e), onCambio: (t) => setPesaje((ps) => ps.map((x, j) => (j === i ? { ...x, indicacion: limpiarIndicacion(t, x.indicacion, e) } : x))), clave: `p-${i}-i` }}
                 calc={pCalc[i]}
                 editable={puede}
                 refs={refs}
@@ -550,7 +555,8 @@ function Contenido(props: {
                           posicion={pi + 1}
                           indicacion={{
                             valor: l,
-                            onCambio: (t) => setGrupos((gs) => gs.map((x, j) => (j === gi ? { ...x, lecturas: x.lecturas.map((y, k) => (k === pi ? t : y)) } : x))),
+                            entero: !admiteDecimales(e),
+                            onCambio: (t) => setGrupos((gs) => gs.map((x, j) => (j === gi ? { ...x, lecturas: x.lecturas.map((y, k) => (k === pi ? limpiarIndicacion(t, y, e) : y)) } : x))),
                             clave: `e-${gi}-${pi + 1}`,
                           }}
                           calc={filas[pi]}
@@ -771,6 +777,8 @@ interface CampoFila {
   valor: string;
   onCambio: (t: string) => void;
   clave: string;
+  /** Solo números enteros (indicación I de un equipo con e entera). */
+  entero?: boolean;
 }
 
 function FilaTabla(props: {
@@ -792,7 +800,7 @@ function FilaTabla(props: {
         value={campo.valor}
         onChangeText={campo.onCambio}
         editable={props.editable}
-        keyboardType="decimal-pad"
+        keyboardType={campo.entero ? 'number-pad' : 'decimal-pad'}
         style={[estilos.celdaEntrada, fuera && campo.clave.endsWith('-i') && estilos.celdaEntradaError]}
         placeholder="—"
         placeholderTextColor={colores.textoTenue}

@@ -100,6 +100,32 @@ export function leerLectura(texto: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** La indicación I admite decimales solo si la división de verificación e (en kg) los tiene; sin e registrada no se restringe. */
+export function admiteDecimales(e: number | null | undefined): boolean {
+  return !e || !Number.isInteger(e);
+}
+
+/**
+ * Lo que queda en el campo I al escribir. Con e entera solo entran dígitos (el punto y la coma no se escriben); si el valor anterior ya traía
+ * decimales (guardado antes o leído del informe a mano), al corregirlo se quedan fuera en vez de pegarse al entero.
+ */
+export function limpiarIndicacion(texto: string, anterior: string, e: number | null | undefined): string {
+  if (admiteDecimales(e)) return texto;
+  return (anterior.includes('.') ? texto.split('.')[0] : texto).replace(/\D/g, '');
+}
+
+/** Una indicación con decimales en un equipo de e entera. */
+export function indicacionInvalida(texto: string, e: number | null | undefined): boolean {
+  const n = leerLectura(texto);
+  return !admiteDecimales(e) && n !== null && !Number.isInteger(n);
+}
+
+export const AVISO_INDICACION_ENTERA = 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.';
+
+export function hayIndicacionInvalida(e: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[]): boolean {
+  return pesaje.some((p) => indicacionInvalida(p.indicacion, e)) || grupos.some((g) => g.lecturas.some((l) => indicacionInvalida(l, e)));
+}
+
 /** Redondea hacia abajo a 2 cifras significativas: 26 666 → 26 000; 10 000 → 10 000. */
 export function redondear2Cifras(x: number): number {
   if (!(x > 0)) return 0;
@@ -217,6 +243,7 @@ export function motivoNoFinaliza(clase: string | null, e: number | null, pesaje:
     const filas = calcularGrupo(clase, e, grupos[i]);
     if (filas.length < n || filas.some((f) => !f.completa)) return `Completa las ${n} posiciones de la carga ${i + 1}.`;
   }
+  if (hayIndicacionInvalida(e, pesaje, grupos)) return AVISO_INDICACION_ENTERA;
   if (!aceptado && erroresCriticos(clase, e, pesaje, grupos).length > 0) return 'Bloqueado mientras haya un error crítico.';
   return null;
 }
