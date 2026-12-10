@@ -1,7 +1,8 @@
 import type { CabeceraInforme } from '@/api/informe';
+import { LOGO_TOTAL_WEIGHT } from '@/utilidades/logoTotalWeight';
 
 /**
- * La HOJA de la cabecera del informe armada en el teléfono (primera página de los PDF sin señal): el mismo diseño que `HojaCabeceraPdf` del servidor, según el trabajo
+ * La HOJA de la cabecera del informe armada en el teléfono (la única página de los PDF sin señal): el mismo diseño que `HojaCabeceraPdf` del servidor, según el trabajo
  * del equipo («mantenimiento» → Informe de Mantenimiento y Ajuste; «servicio» → Informe de Servicio). Con `enBlanco` lo que se registra en planta sale vacío.
  * Funciones puras: todo texto del servidor se escapa.
  */
@@ -37,7 +38,7 @@ const renglones = (titulo: string, textos: string[], minimo: number): string =>
 
 export function encabezadoHoja(c: CabeceraInforme, marca: string, nota: string = ''): string {
   const d = c.datos;
-  return `<div class="enc"><div class="marca"><b>Total Weight</b><span>Cuando la calidad PESA...</span></div><div class="tit">${tituloHoja(c)}</div>
+  return `<div class="enc"><div class="marca"><img src="${LOGO_TOTAL_WEIGHT}" alt="Total Weight"></div><div class="tit">${tituloHoja(c)}</div>
     <div class="doc"><b>${marca}</b><div>${d.generado && d.numeroInforme ? `N° ${esc(d.numeroInforme)}` : 'N° se asigna al generar'}</div>${nota ? `<div>${nota}</div>` : ''}</div></div>`;
 }
 
@@ -108,7 +109,7 @@ export function hojaCabecera(c: CabeceraInforme, enBlanco: boolean): string {
 
 /** Estilos de la hoja y de su encabezado. */
 export const ESTILOS_HOJA = `
-  .enc { display: flex; align-items: center; margin-bottom: 5px; } .marca { width: 160px; } .marca b { display: block; color: #C62828; font-size: 19px; font-style: italic; } .marca span { color: #1E4E9B; font-size: 8px; font-style: italic; }
+  .enc { display: flex; align-items: center; margin-bottom: 5px; } .marca { width: 160px; } .marca img { display: block; width: 160px; }
   .tit { flex: 1; text-align: center; color: #1E4E9B; font-size: 14px; font-weight: bold; } .doc { width: 140px; text-align: right; font-size: 9px; } .doc b { color: #C62828; font-size: 8px; }
   .hoja { border: 1.2px solid #C62828; padding: 5px; font-size: 9.5px; color: #111827; } .hoja > * { margin-bottom: 5px; }
   .hoja .rotulo, .hoja .rt { color: #1E4E9B; font-weight: bold; } .hoja .dos { display: flex; gap: 8px; align-items: flex-start; } .hoja .dos > * { margin-bottom: 0; }
@@ -125,5 +126,42 @@ export const ESTILOS_HOJA = `
   .reco { border-top: 0.8px solid #C62828; padding-top: 3px; font-size: 7.5px; color: #1E4E9B; }
   .com { border: 0.8px solid #1E4E9B; padding: 4px; } .com .raya { border-bottom: 0.4px solid #1E4E9B; height: 12px; } .com .linea { justify-content: flex-start; gap: 28px; margin-top: 3px; }
   .firmas { gap: 20px !important; } .firmas > div { flex: 1; } .firma { height: 30px; border-bottom: 0.8px solid #1E4E9B; } .cen { text-align: center; }
-  .nopart { page-break-inside: avoid; } .salto { page-break-before: always; }
+  .nopart { page-break-inside: avoid; }
 `;
+
+/** Tamaño A4 en puntos para expo-print (sin esto sale en Carta). */
+export const PAPEL_A4 = { width: 595, height: 842 };
+
+/**
+ * Reducción para que la hoja entre en UNA página: la hoja base deja holgura y solo lo que la alarga (renglones de más, otra tabla de ensayo) la achica.
+ * Se estima en TypeScript porque al imprimir no se puede medir el documento.
+ */
+export function escalaHoja(c: CabeceraInforme, enBlanco: boolean): number {
+  if (enBlanco) return 1;
+  const lineas = (textos: string[], porLinea: number): number => textos.reduce((n, x) => n + Math.max(1, Math.ceil(x.length / porLinea)), 0);
+  const fallas = c.fallas.map((f) => `${f.clasificacionNombre ?? f.clasificacion}: ${f.descripcion ?? ''}`);
+  const recomendaciones = c.recomendaciones.map((r) => `${r.titulo} ${r.descripcion ?? ''}`);
+  let renglonesDeMas: number;
+  if (esMantenimiento(c)) {
+    const minimo = Math.max(11, c.detalle.checklist.length);
+    renglonesDeMas = Math.max(0, lineas(fallas, 55) - minimo) + Math.max(0, lineas(recomendaciones, 120) - 6);
+  } else {
+    const detalle = [...c.detalle.checklist.filter((p) => p.marcado).map((p) => p.titulo), ...fallas];
+    renglonesDeMas = Math.max(0, lineas(detalle, 120) - 12) + Math.max(0, lineas(recomendaciones, 65) - 6);
+  }
+  const tablasDeMas = Math.max(Math.max(0, Math.ceil(c.pruebasGenerales.pesaje.length / 5) - 1), Math.max(0, c.pruebasGenerales.excentricidad.length - 1));
+  const extra = renglonesDeMas * 14 + tablasDeMas * 50;
+  return Math.max(0.5, Math.min(1, Math.floor((1030 / (950 + extra)) * 100) / 100));
+}
+
+/** El documento completo: encabezado y hoja, siempre en una sola página. */
+export function documentoHoja(c: CabeceraInforme, marca: string, enBlanco: boolean, nota: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    @page { size: A4; margin: 30px; }
+    body { font-family: Helvetica, Arial, sans-serif; font-size: 11px; color: #0F172A; margin: 0; }
+    ${ESTILOS_HOJA}
+  </style></head><body><div style="zoom:${escalaHoja(c, enBlanco)}">
+    ${encabezadoHoja(c, marca, nota)}
+    ${hojaCabecera(c, enBlanco)}
+  </div></body></html>`;
+}

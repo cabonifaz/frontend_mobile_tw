@@ -19,7 +19,7 @@ interface Props {
 
 /**
  * Servicio Programado — "Cabecera del informe": el técnico elige el objetivo y descarga el PDF de la cabecera en FORMATO DE CAMPO (datos de la cabecera ya conocidos y,
- * en blanco para llenar a mano al imprimirlo, las Variables ambientales y los Ensayos y calibración). No exige la cabecera completa: se puede sacar antes de llegar.
+ * una sola hoja según el trabajo, con lo que se registra en planta en blanco para llenar a mano). No exige la cabecera completa: se puede sacar antes de llegar.
  * Sin señal (o si el servidor no responde) se arma en el teléfono con la cabecera guardada, si esta versión de la app puede. Se abre con el lector de PDF del teléfono.
  */
 export function CabeceraInformeModal(props: Props) {
@@ -72,7 +72,7 @@ function Contenido({ idOs, onCerrar }: Props) {
         <Ionicons name="close" size={26} color={colores.titulo} />
       </Pressable>
       <Text style={estilos.titulo}>Cabecera del informe</Text>
-      <Text style={estilos.subtitulo}>PDF para imprimir: Variables ambientales y Ensayos y calibración se llenan a mano.</Text>
+      <Text style={estilos.subtitulo}>PDF de una hoja para imprimir y llenar a mano.</Text>
 
       {cargando ? (
         <ActivityIndicator color={colores.primario} style={{ marginVertical: 30 }} />

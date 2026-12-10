@@ -35,7 +35,7 @@ import { fechaCorta, fechaHoraAgenda, horaDe, telefonoMarcable, textoDuracion } 
  *  - "Validar salida" abre el checklist de pre-salida.
  *  - En ruta: "Registrar llegada" (HU-06) y "Registrar demora" (HU-05). En planta: "Ver objetivos" (HU-07).
  *  - "Pedir correlativo anticipado": en ruta a la planta, elige el objetivo y pide su correlativo a Metrología (el back valida la salida marcada).
- *  - "Cabecera del informe": elige el objetivo y descarga el PDF en formato de campo (Variables ambientales y Ensayos y calibración para llenar a mano).
+ *  - "Cabecera del informe": elige el objetivo y descarga el PDF en formato de campo (una hoja, según el trabajo del equipo, para llenar a mano).
  *  Sin botón de refresh (se desliza hacia abajo), sin "Online · Sincronizado" y sin "Zero-Device".
  */
 type NombreIcono = ComponentProps<typeof Ionicons>['name'];
@@ -310,7 +310,7 @@ export default function PantallaDetalleServicio() {
                   <FilaAccion
                     icono="document-text-outline"
                     titulo="Cabecera del Informe"
-                    nota="PDF para imprimir: Variables ambientales y Ensayos y calibración a mano."
+                    nota="PDF de una hoja para imprimir y llenar a mano."
                     activo
                     onPress={() => setModal('cabecera')}
                     testID="accion-cabecera-informe"

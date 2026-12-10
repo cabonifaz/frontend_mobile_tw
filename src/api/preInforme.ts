@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { entorno } from '@/config/entorno';
 import { htmlFormatoCampo } from '@/utilidades/formatoCampoHtml';
+import { PAPEL_A4 } from '@/utilidades/hojaCabeceraHtml';
 import { htmlPreInforme } from '@/utilidades/preInformeHtml';
 import { sistemaArchivos } from './archivosLocales';
 import type { CabeceraInforme } from './informe';
@@ -51,7 +52,7 @@ export async function generarPreInformeLocal(cabecera: CabeceraInforme, idOs: nu
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Print = require('expo-print') as typeof import('expo-print');
   try {
-    const { uri } = await Print.printToFileAsync({ html: htmlPreInforme(cabecera), base64: false });
+    const { uri } = await Print.printToFileAsync({ html: htmlPreInforme(cabecera), ...PAPEL_A4, base64: false });
     const dir = new f.Directory(f.Paths.document, CARPETA);
     dir.create({ idempotent: true, intermediates: true });
     const destino = new f.File(dir, `pre-informe-borrador-${idOs}-${idOsEquipo}.pdf`);
@@ -65,7 +66,7 @@ export async function generarPreInformeLocal(cabecera: CabeceraInforme, idOs: nu
 
 // ── "Cabecera del informe" · formato de campo (Servicio Programado) ───────────────────────────────────────────────────────
 //   GET api/movil/servicios/{idOs}/equipos/{idOsEquipo}/cabecera-informe/formato-campo/pdf
-// Datos de la cabecera ya conocidos y las Variables ambientales y los Ensayos y calibración EN BLANCO para llenar a mano al imprimirlo. No exige la cabecera completa:
+// Datos de la cabecera ya conocidos en una sola hoja según el trabajo, con lo que se registra en planta EN BLANCO para llenar a mano. No exige la cabecera completa:
 // se puede sacar antes de llegar (OS programada, en ruta, en ejecución o pausada). Sin señal se arma en el teléfono con la cabecera guardada (`generarFormatoCampoLocal`).
 const CARPETA_FORMATO = 'cabecera-informe';
 
@@ -103,7 +104,7 @@ export async function generarFormatoCampoLocal(cabecera: CabeceraInforme, idOs: 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Print = require('expo-print') as typeof import('expo-print');
   try {
-    const { uri } = await Print.printToFileAsync({ html: htmlFormatoCampo(cabecera), base64: false });
+    const { uri } = await Print.printToFileAsync({ html: htmlFormatoCampo(cabecera), ...PAPEL_A4, base64: false });
     const dir = new f.Directory(f.Paths.document, CARPETA_FORMATO);
     dir.create({ idempotent: true, intermediates: true });
     const destino = new f.File(dir, `cabecera-informe-borrador-${idOs}-${idOsEquipo}.pdf`);
