@@ -1,5 +1,5 @@
 /**
- * Pista en pantalla mientras se encuadra la etiqueta del equipo (evidencia «QR»): dice si el QR que ve la cámara parece de este equipo, también sin conexión.
+ * Lectura del QR del equipo SIN conexión (evidencia «QR»): dice si el código leído parece de este equipo.
  * Es solo una pista: quien decide es el servidor (SP_RegistrarEvidenciaMovil) con el texto del QR y lo que la IA lee en la foto.
  * Coincide si el código leído (sin distinguir mayúsculas) es el N/S, el código del cliente o el COD TW del equipo, o si un texto más largo contiene
  * el COD TW o el código del cliente (de 5 o más caracteres). Una etiqueta QR de TW (enlace q.me-qr.com/… o tw.com.pe/e/…) no trae el código:

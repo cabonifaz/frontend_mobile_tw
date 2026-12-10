@@ -16,7 +16,10 @@ interface Props {
   modo: 'foto' | 'qr';
   onCerrar: () => void;
   onFoto?: (uri: string) => void;
-  onQr?: (contenido: string) => void;
+  /** fotoUri solo con `fotoAlLeer`: la etiqueta tal como se leyó (falta si la cámara no pudo tomarla). */
+  onQr?: (contenido: string, fotoUri?: string) => void;
+  /** qr: al leer el código toma además una foto, sin que el técnico haga nada (evidencia «QR», que se puede forzar). */
+  fotoAlLeer?: boolean;
 }
 
 /**
@@ -24,13 +27,14 @@ interface Props {
  * La foto SOLO se toma aquí: la app no tiene acceso a la galería (no se usa image-picker),
  * así la evidencia es siempre del momento y del lugar.
  */
-export function CamaraApp({ visible, modo, onCerrar, onFoto, onQr }: Props) {
+export function CamaraApp({ visible, modo, onCerrar, onFoto, onQr, fotoAlLeer = false }: Props) {
   const [permiso, pedirPermiso] = useCameraPermissions();
   const camara = useRef<CameraView>(null);
   const [tomando, setTomando] = useState(false);
   /** Tamaño de foto (Android): la evidencia no necesita los megapíxeles del sensor, y una foto pesada falla al subirse. */
   const [tamanoFoto, setTamanoFoto] = useState<string | undefined>(undefined);
   const leido = useRef(false);
+  const fotoQr = useRef<Promise<string | undefined> | null>(null);
   /** QR recién leído: se muestra PAUSA_QR_SEGUNDOS segundos con una cuenta regresiva y recién entonces se envía. */
   const [qrLeido, setQrLeido] = useState<{ texto: string; segundos: number } | null>(null);
   const reloj = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -46,7 +50,7 @@ export function CamaraApp({ visible, modo, onCerrar, onFoto, onQr }: Props) {
   }, [visible]);
 
   async function alEstarLista() {
-    if (modo !== 'foto' || Platform.OS !== 'android' || !camara.current) return;
+    if ((modo !== 'foto' && !fotoAlLeer) || Platform.OS !== 'android' || !camara.current) return;
     try {
       setTamanoFoto(elegirTamanoFoto(await camara.current.getAvailablePictureSizesAsync()));
     } catch {
@@ -69,6 +73,10 @@ export function CamaraApp({ visible, modo, onCerrar, onFoto, onQr }: Props) {
     if (leido.current || !r.data) return;
     leido.current = true;
     const texto = r.data;
+    // La foto se toma en el momento de la lectura, con la etiqueta todavía en el encuadre
+    fotoQr.current = fotoAlLeer
+      ? (camara.current?.takePictureAsync({ quality: CALIDAD_FOTO, exif: false, shutterSound: false }).then((f) => f?.uri, () => undefined) ?? null)
+      : null;
     let faltan = PAUSA_QR_SEGUNDOS;
     setQrLeido({ texto, segundos: faltan });
     detenerReloj();
@@ -80,7 +88,7 @@ export function CamaraApp({ visible, modo, onCerrar, onFoto, onQr }: Props) {
       }
       detenerReloj();
       setQrLeido(null);
-      onQr?.(texto);
+      void Promise.resolve(fotoQr.current ?? undefined).then((foto) => onQr?.(texto, foto));
     }, 1000);
   }
 
@@ -111,7 +119,8 @@ export function CamaraApp({ visible, modo, onCerrar, onFoto, onQr }: Props) {
               ref={camara}
               style={{ flex: 1 }}
               facing="back"
-              pictureSize={modo === 'foto' ? tamanoFoto : undefined}
+              pictureSize={modo === 'foto' || fotoAlLeer ? tamanoFoto : undefined}
+              animateShutter={modo === 'foto'}
               onCameraReady={() => void alEstarLista()}
               barcodeScannerSettings={modo === 'qr' ? { barcodeTypes: ['qr'] } : undefined}
               onBarcodeScanned={modo === 'qr' ? alLeer : undefined}

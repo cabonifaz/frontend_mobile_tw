@@ -1,24 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { capturarEvidencia, comentarEvidencia, forzarEvidencia, type CabeceraEvidencias, type CodigoEvidencia, type Evidencia, type Evidencias, type ResultadoEvidencia } from '@/api/evidencias';
 import { comentarCapturaPendiente, guardarCapturaPendiente, puedeGuardarSinConexion } from '@/api/colaEvidencias';
 import { Boton } from '@/componentes/Boton';
 import { ModalComentario } from '@/componentes/ModalComentario';
+import { ModalForzarEvidencia } from '@/componentes/ModalForzarEvidencia';
 import { useUbicacion } from '@/hooks/useUbicacion';
 import { CALIDAD_FOTO, elegirTamanoFoto } from '@/utilidades/camara';
-import { evaluarQrLocal } from '@/utilidades/qrEquipo';
 import { colores, radios } from '@/tema/colores';
 import {
   DURACION_MAX_SEG,
   DURACION_MIN_SEG,
-  MAX_MOTIVO_FORZAR,
   datosInforme,
   datosPlaca,
-  motivoForzarValido,
   progresoGrabacion,
   puedeDetener,
   siguientePagina,
@@ -26,8 +24,6 @@ import {
 } from '@/utilidades/evidencias';
 
 const FONDO = '#0B1220';
-/** El QR leído vale para la foto si la cámara lo vio hace poco: así no se envía el de una etiqueta anterior. */
-const VIGENCIA_QR_MS = 4000;
 
 interface Props {
   visible: boolean;
@@ -49,7 +45,6 @@ interface Props {
  *  - Foto: marco, GPS y hora sobre la imagen, "Analizando con IA…" y el resultado: VERIFICADA/APROBADA (con lo que leyó la IA) o RECHAZADA.
  *  - Microvideo de encendido (HU-13): graba de 3 a 5 s (sin audio), con el contador y la barra; al terminar toma un cuadro del display que analiza la IA
  *    ("Display detectado" / "No se detectó el display"). El GPS y la hora (UTC y local) se guardan con la captura.
- *  - QR del equipo: es una foto de la etiqueta; mientras se encuadra, la cámara decodifica el QR y se envía junto con la foto. El back y la IA verifican que sea del equipo.
  *  - Toma rechazada: "Repetir foto" o aceptarla a la fuerza (HU-12) solo con un motivo escrito; antes se muestran las consecuencias.
  */
 export function CapturaEvidencia(props: Props) {
@@ -68,7 +63,6 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   const { ubicacion } = useUbicacion(true);
   const camara = useRef<CameraView>(null);
   const esVideo = evidencia.medio === 'video';
-  const esQr = evidencia.medio === 'qr';
   const codigo = evidencia.codigo as CodigoEvidencia;
   /** Foto adicional: extra opcional del servicio; no pasa por la IA y cada toma que se guarda es una foto distinta (no se repite ni reemplaza). */
   const esAdicional = codigo === 'adicional';
@@ -87,18 +81,12 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   const [error, setError] = useState<string | null>(null);
   const [rechazo, setRechazo] = useState(false);
   const [forzando, setForzando] = useState(false);
-  const [motivo, setMotivo] = useState('');
-  const [ocupado, setOcupado] = useState(false);
   const [hubo, setHubo] = useState(false);
   /** La toma quedó guardada en el teléfono esperando señal (la IA la valida al enviarla). */
   const [enCola, setEnCola] = useState(false);
   /** Comentario opcional de la foto que se acaba de tomar, y dónde quedó la toma si está en cola. */
   const [comentario, setComentario] = useState('');
   const [comentando, setComentando] = useState(false);
-  /** QR que la cámara está viendo (para mostrarlo) y el que acompañó a la última foto. */
-  const [qrVisto, setQrVisto] = useState<string | null>(null);
-  const [qrEnviado, setQrEnviado] = useState<string | null>(null);
-  const ultimoQr = useRef<{ texto: string; en: number } | null>(null);
   const [idEnCola, setIdEnCola] = useState<string | null>(null);
   /** Causa técnica del último fallo al enviar (excepción, ruta, tiempos): se le pasa a soporte. */
   const [detalle, setDetalle] = useState<string | null>(null);
@@ -122,16 +110,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   const marcaHora = `${ahora.toLocaleDateString('es-PE')} ${ahora.toLocaleTimeString('es-PE', { hour12: false })}`;
   const marcaUtc = ahora.toISOString().slice(11, 19);
 
-  function alLeerQr(r: BarcodeScanningResult) {
-    const texto = r.data?.slice(0, 300);
-    if (!texto) return;
-    ultimoQr.current = { texto, en: Date.now() };
-    setQrVisto(texto);
-  }
-
-  const veredictoQr = esQr && qrVisto ? evaluarQrLocal(qrVisto, cabecera) : null;
-
-  async function subir(archivoUri: string | undefined, cuadroUri: string | undefined, capturadoEn: string, dur?: number, qrTexto?: string) {
+  async function subir(archivoUri: string | undefined, cuadroUri: string | undefined, capturadoEn: string, dur?: number) {
     setFase('analizando');
     setError(null);
     try {
@@ -143,7 +122,6 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
         ubicacion,
         capturadoEn,
         duracionSeg: dur,
-        qrTexto,
       });
       setHubo(true);
       setResultado(r);
@@ -170,7 +148,6 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
             ubicacion,
             capturadoEn,
             duracionSeg: dur,
-            qrTexto,
           });
           setHubo(true);
           setIdEnCola(pendiente.idLocal);
@@ -194,14 +171,11 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
 
   async function tomarFoto() {
     if (!camara.current || fase !== 'camara') return;
-    const leido = ultimoQr.current;
-    const qrTexto = esQr && leido && Date.now() - leido.en <= VIGENCIA_QR_MS ? leido.texto : undefined;
-    setQrEnviado(qrTexto ?? null);
     try {
       const f = await camara.current.takePictureAsync({ quality: CALIDAD_FOTO, exif: false });
       if (!f?.uri) throw new Error('sin foto');
       setVista(f.uri);
-      await subir(f.uri, undefined, new Date().toISOString(), undefined, qrTexto);
+      await subir(f.uri, undefined, new Date().toISOString());
     } catch (e) {
       if (!(e instanceof ErrorApi)) setError('No se pudo tomar la foto. Inténtalo de nuevo.');
     }
@@ -281,34 +255,22 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
     setComentando(false);
     setIdEnCola(null);
     setEnCola(false);
-    ultimoQr.current = null;
-    setQrVisto(null);
-    setQrEnviado(null);
     setDetalle(null);
     setResultado(null);
     setVista(null);
     setRechazo(false);
     setForzando(false);
-    setMotivo('');
     setError(null);
     setFase('camara');
   }
 
-  async function aceptarForzada() {
-    if (!resultado || !motivoForzarValido(motivo)) return;
-    setOcupado(true);
-    try {
-      const r = await forzarEvidencia(token, cabecera.idOs, cabecera.idOsEquipo, resultado.idEvidencia, motivo);
-      if (r.evidencias) onPanel?.(r.evidencias);
-      setForzando(false);
-      setRechazo(false);
-      onCerrar(true);
-    } catch (e) {
-      setForzando(false);
-      setError(e instanceof Error ? e.message : 'No se pudo aceptar la foto.');
-    } finally {
-      setOcupado(false);
-    }
+  async function aceptarForzada(motivo: string) {
+    if (!resultado) return;
+    const r = await forzarEvidencia(token, cabecera.idOs, cabecera.idOsEquipo, resultado.idEvidencia, motivo);
+    if (r.evidencias) onPanel?.(r.evidencias);
+    setForzando(false);
+    setRechazo(false);
+    onCerrar(true);
   }
 
   const rechazada = resultado?.estado === 'rechazada';
@@ -323,7 +285,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
       ? { t: 'RECHAZADA POR IA', f: '#FEE2E2', c: colores.rojoEtiquetaTexto }
       : resultado.estado === 'omitida'
         ? { t: esAdicional ? 'FOTO ADICIONAL' : 'GUARDADA · SIN IA', f: colores.grisFondo, c: colores.grisTexto }
-        : { t: esQr ? 'QR VERIFICADO' : codigo === 'placa' ? 'VERIFICADA POR IA' : esVideo ? `APROBADO ${Math.round(duracion)} s` : 'APROBADA', f: '#DCFCE7', c: colores.verdeEtiquetaTexto };
+        : { t: codigo === 'placa' ? 'VERIFICADA POR IA' : esVideo ? `APROBADO ${Math.round(duracion)} s` : 'APROBADA', f: '#DCFCE7', c: colores.verdeEtiquetaTexto };
 
   return (
     <SafeAreaView style={estilos.area}>
@@ -367,8 +329,6 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                 mute
                 videoQuality="480p"
                 pictureSize={modo === 'picture' ? tamanoFoto : undefined}
-                barcodeScannerSettings={esQr ? { barcodeTypes: ['qr'] } : undefined}
-                onBarcodeScanned={esQr && fase === 'camara' ? alLeerQr : undefined}
                 onCameraReady={() => {
                   setListaCamara(true);
                   if (Platform.OS !== 'android') return;
@@ -406,8 +366,6 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                 <Text style={estilos.indicacionTexto}>
                   {esVideo
                     ? 'Enfoca el display del equipo y graba el encendido.'
-                    : esQr
-                      ? 'Encuadra la etiqueta QR completa y toma la foto'
                     : codigo === 'placa'
                       ? 'Encuadra la placa completa dentro del marco'
                       : esAdicional
@@ -427,17 +385,6 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
           {/* Panel inferior */}
           <View style={estilos.pie}>
             {error && <Text style={estilos.error}>{error}</Text>}
-            {esQr && fase === 'camara' && (
-              <Text
-                style={[estilos.ayuda, veredictoQr === 'coincide' && { color: '#86EFAC' }, veredictoQr === 'no_coincide' && { color: '#FCA5A5' }]}
-                numberOfLines={3}
-                testID="qr-detectado"
-              >
-                {!qrVisto
-                  ? 'Buscando el QR… Si no lo lee, toma la foto igual: la IA revisa la etiqueta.'
-                  : `${veredictoQr === 'coincide' ? 'QR de este equipo' : veredictoQr === 'no_coincide' ? 'El QR no parece de este equipo' : 'QR leído'}: «${qrVisto.slice(0, 80)}»`}
-              </Text>
-            )}
             {(error || enCola) && !!detalle && (
               <Text style={estilos.detalleTecnico} selectable testID="detalle-tecnico">
                 Detalle técnico: {detalle}
@@ -537,7 +484,6 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                       {resultado.motivoRechazo ?? 'La IA no pudo validar la toma.'}
                     </Text>
                     {!!datos?.sugerencia && <Text style={estilos.ayuda}>Sugerencia: {datos.sugerencia}</Text>}
-                    {esQr && !!qrEnviado && <Text style={estilos.ayuda}>Se leyó: «{qrEnviado.slice(0, 80)}»</Text>}
                     <View style={estilos.botones}>
                       <Pressable onPress={repetir} style={[estilos.boton, { backgroundColor: colores.blanco }]} accessibilityRole="button" testID="repetir-foto">
                         <Ionicons name={esVideo ? 'videocam-outline' : 'camera-outline'} size={20} color={FONDO} />
@@ -636,55 +582,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
       </Modal>
 
       {/* HU-12 — Aceptar foto rechazada: consecuencias y motivo obligatorio */}
-      <Modal visible={forzando} transparent animationType="fade" onRequestClose={() => setForzando(false)}>
-        <View style={estilos.velo}>
-          <View style={estilos.modal} testID="modal-forzar">
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Ionicons name="warning" size={32} color={colores.rojo} />
-              <Text style={[estilos.modalTitulo, { color: colores.rojoEtiquetaTexto, flex: 1 }]}>Aceptar {esVideo ? 'video' : 'foto'} rechazada</Text>
-            </View>
-            <Text style={estilos.sugerencia}>
-              La {esVideo ? 'toma' : 'foto'} de <Text style={{ fontWeight: '800', color: colores.titulo }}>{evidencia.nombre}</Text> se guardará como evidencia aunque la IA la rechazó.
-            </Text>
-            <View style={estilos.cajaRoja}>
-              <Text style={estilos.cajaRojaTexto}>
-                <Ionicons name="document-text-outline" size={14} /> Se registra como <Text style={{ fontWeight: '800' }}>excepción</Text> en el expediente.
-              </Text>
-              <Text style={estilos.cajaRojaTexto}>
-                <Ionicons name="trending-down-outline" size={14} /> Impacta tu <Text style={{ fontWeight: '800' }}>scorecard</Text>.
-              </Text>
-              <Text style={estilos.cajaRojaTexto}>
-                <Ionicons name="eye-outline" size={14} /> Queda <Text style={{ fontWeight: '800' }}>visible para Jefatura</Text>.
-              </Text>
-            </View>
-            <Text style={estilos.etiquetaMotivo}>Escribe el motivo *</Text>
-            <TextInput
-              value={motivo}
-              onChangeText={(t) => setMotivo(t.slice(0, MAX_MOTIVO_FORZAR))}
-              placeholder="Describe por qué no se puede obtener una mejor toma"
-              placeholderTextColor={colores.placeholder}
-              multiline
-              style={estilos.motivo}
-              testID="motivo-forzar"
-            />
-            <Text style={estilos.contador}>
-              {motivo.length} / {MAX_MOTIVO_FORZAR}
-            </Text>
-            <Pressable
-              onPress={() => void aceptarForzada()}
-              disabled={!motivoForzarValido(motivo) || ocupado}
-              style={[estilos.botonPrimario, { backgroundColor: colores.rojo }, (!motivoForzarValido(motivo) || ocupado) && { opacity: 0.5 }]}
-              accessibilityRole="button"
-              testID="aceptar-foto-continuar"
-            >
-              {ocupado ? <ActivityIndicator color={colores.blanco} /> : <Text style={estilos.botonPrimarioTexto}>Aceptar {esVideo ? 'video' : 'foto'} y continuar</Text>}
-            </Pressable>
-            <Pressable onPress={() => setForzando(false)} style={estilos.enlace} accessibilityRole="button">
-              <Text style={[estilos.enlaceTexto, { color: colores.textoSecundario }]}>Cancelar</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      {forzando && <ModalForzarEvidencia nombre={evidencia.nombre} esVideo={esVideo} onAceptar={aceptarForzada} onCerrar={() => setForzando(false)} />}
     </SafeAreaView>
   );
 }
@@ -694,15 +592,6 @@ function Detalle(props: { codigo: CodigoEvidencia; datos: ResultadoEvidencia['da
   const { codigo, datos } = props;
   if (codigo === 'adicional') return <Text style={estilos.ayuda}>Foto adicional guardada. No pasa por la IA ni cuenta en las 9 evidencias.</Text>;
   if (props.omitida) return <Text style={estilos.ayuda}>La IA no estuvo disponible: la evidencia se guardó sin validar.</Text>;
-  if (codigo === 'qr') {
-    return (
-      <View style={estilos.cajaVerde}>
-        <Text style={estilos.cajaVerdeTexto}>
-          <Ionicons name="checkmark-circle" size={16} /> La etiqueta corresponde a este equipo.{datos?.codigoLeido ? ` Código leído: ${datos.codigoLeido}.` : ''}
-        </Text>
-      </View>
-    );
-  }
   if (codigo === 'placa') {
     const filas = datosPlaca(datos);
     return (
@@ -827,7 +716,4 @@ const estilos = StyleSheet.create({
   botonPrimarioTexto: { color: colores.blanco, fontSize: 18, fontWeight: '700' },
   enlace: { alignItems: 'center', paddingVertical: 10 },
   enlaceTexto: { color: colores.rojo, fontSize: 18, fontWeight: '700' },
-  etiquetaMotivo: { fontSize: 17, fontWeight: '700', color: colores.titulo, marginTop: 6 },
-  motivo: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, padding: 12, fontSize: 16, minHeight: 84, textAlignVertical: 'top', color: colores.texto },
-  contador: { textAlign: 'right', color: colores.textoSecundario, fontSize: 13.5 },
 });

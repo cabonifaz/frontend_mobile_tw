@@ -127,7 +127,7 @@ export interface CapturaEvidencia {
   /** Hora (ISO 8601, UTC) en que el teléfono tomó la captura. */
   capturadoEn: string;
   duracionSeg?: number;
-  /** Lo que decodificó la cámara del QR de la etiqueta (puede faltar: la IA revisa la foto). */
+  /** Lo que decodificó la cámara del QR de la etiqueta. */
   qrTexto?: string;
   /** Comentario escrito sin señal: viaja con la foto. Con señal se guarda aparte (`comentarEvidencia`). */
   comentario?: string;
