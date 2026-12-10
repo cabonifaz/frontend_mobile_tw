@@ -6,12 +6,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { leerInformeFisico } from '@/api/informeFisico';
-import { capturarEvidencia, comentarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
-import { comentarCapturaPendiente, descartarCapturaPendiente, guardarCapturaPendiente, programarBajaAdicional, puedeGuardarSinConexion, puedeProgramarBaja, sincronizarEvidencias, type CapturaPendiente } from '@/api/colaEvidencias';
-import { evaluarQrLocal } from '@/utilidades/qrEquipo';
+import { comentarEvidencia, obtenerEvidenciasConRespaldo, quitarFotoAdicional, urlArchivoEvidencia, type Evidencia, type Evidencias, type FotoAdicional } from '@/api/evidencias';
+import { comentarCapturaPendiente, descartarCapturaPendiente, programarBajaAdicional, puedeGuardarSinConexion, puedeProgramarBaja, sincronizarEvidencias, type CapturaPendiente } from '@/api/colaEvidencias';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
-import { CamaraApp } from '@/componentes/CamaraApp';
 import { CapturaEvidencia } from '@/componentes/CapturaEvidencia';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { ModalComentario } from '@/componentes/ModalComentario';
@@ -42,7 +40,7 @@ import {
  *  - Panel de las 9 evidencias con su estado y el avance "N de 9 completas"; las fotos se toman solo con la cámara de la app y cada una la valida la IA.
  *  - HU-12: una toma rechazada se puede aceptar a la fuerza con un motivo escrito: queda FORZADA y, con "Ver detalles", se ve el motivo, el rechazo de la IA,
  *    quién la aceptó, cuándo y los intentos previos.
- *  - HU-13: "Encendido" es un microvideo de 3 a 5 s; el QR se lee con la cámara y debe ser el del equipo; el informe a mano admite varias hojas.
+ *  - HU-13: "Encendido" es un microvideo de 3 a 5 s; el QR es una foto de la etiqueta (con el código decodificado) que debe ser la del equipo y se puede forzar; el informe a mano admite varias hojas.
  *  - "Guardar y volver" se habilita con las 9 completas. Capturar sube el archivo y espera a la IA; sin señal la toma queda EN COLA en el teléfono
  *    (`colaEvidencias`), se envía sola al volver la conexión y NO cuenta como completa hasta que la IA la valide.
  */
@@ -57,7 +55,6 @@ export default function PantallaRegistroFotografico() {
 
   const [panel, setPanel] = useState<Evidencias | null>(null);
   const [captura, setCaptura] = useState<{ evidencia: Evidencia; pagina: number } | null>(null);
-  const [escaner, setEscaner] = useState(false);
   const [abierta, setAbierta] = useState<string | null>(null);
   /** Foto cuyo comentario se está escribiendo: ya subida (idEvidencia) o aún en el teléfono (idLocal). */
   const [comentando, setComentando] = useState<Comentable | null>(null);
@@ -126,12 +123,12 @@ export default function PantallaRegistroFotografico() {
     if (!c?.puedeRegistrar) {
       return setMensaje({ tipo: 'info', texto: 'Para registrar evidencias el equipo debe estar en ejecución. Reanúdalo o inícialo desde los objetivos.' });
     }
-    const abrir = (pagina = 1) => (e.medio === 'qr' ? setEscaner(true) : setCaptura({ evidencia: e, pagina }));
+    const abrir = (pagina = 1) => setCaptura({ evidencia: e, pagina });
     if (e.estado === 'pendiente' || e.estado === 'rechazada') return abrir(1);
     // Ya está completa: no se repite por accidente
     const opciones = [
       ...(e.codigo === 'informe' ? [{ text: 'Agregar página', onPress: () => abrir(siguientePagina(e.paginas)) }] : []),
-      { text: e.medio === 'video' ? 'Grabar de nuevo' : e.medio === 'qr' ? 'Leer de nuevo' : 'Repetir foto', onPress: () => abrir(1) },
+      { text: e.medio === 'video' ? 'Grabar de nuevo' : 'Repetir foto', onPress: () => abrir(1) },
       { text: 'Cancelar', style: 'cancel' as const },
     ];
     Alert.alert(e.nombre, 'Esta evidencia ya está registrada. ¿Qué quieres hacer?', opciones);
@@ -196,56 +193,6 @@ export default function PantallaRegistroFotografico() {
       if (r.datos) setMensaje({ tipo: 'info', texto: 'Se leyeron los datos del informe a mano: úsalos en Variables ambientales y Ensayos y Calibración (revísalos antes de guardar).' });
     } catch {
       // Sin IA, sin señal o la foto no se pudo leer: el técnico puede leerlo después desde Variables o Ensayos, o llenar a mano
-    }
-  }
-
-  async function alLeerQr(contenido: string) {
-    setEscaner(false);
-    if (!sesion || !c) return;
-    setMensaje(null);
-    // Sin señal el QR se verifica en el teléfono con los datos del equipo (el técnico está junto al equipo) y se registra al volver la conexión
-    if (datos?.sinConexion) return void (await leerQrSinSenal(contenido));
-    try {
-      const r = await capturarEvidencia(sesion.token, c.idOs, c.idOsEquipo, { codigo: 'qr', capturadoEn: new Date().toISOString(), qrTexto: contenido.slice(0, 300) });
-      setMensaje({ tipo: r.estado === 'rechazada' ? 'error' : 'info', texto: r.estado === 'rechazada' ? `${r.motivoRechazo ?? 'El QR no corresponde a este equipo.'} Se leyó: «${contenido.slice(0, 80)}»` : r.mensaje || 'QR del equipo leído.' });
-      await recargar();
-      setPanel(null);
-    } catch (e) {
-      if (e instanceof ErrorApi && e.estadoHttp === 0) return void (await leerQrSinSenal(contenido));
-      setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo registrar el QR.' });
-    }
-  }
-
-  /** QR sin conexión: la misma regla del servidor contra el equipo guardado; si corresponde se guarda en el teléfono y se envía solo con señal. */
-  async function leerQrSinSenal(contenido: string) {
-    if (!sesion || !c) return;
-    const veredicto = evaluarQrLocal(contenido, c);
-    if (veredicto === 'invalido') return setMensaje({ tipo: 'error', texto: 'El código leído no es válido.' });
-    if (veredicto === 'no_coincide') {
-      return setMensaje({ tipo: 'error', texto: `El QR leído no corresponde a este equipo. Escanea la etiqueta del equipo que estás trabajando. Se leyó: «${contenido.slice(0, 80)}»` });
-    }
-    if (!puedeGuardarSinConexion()) return setMensaje({ tipo: 'error', texto: 'Sin conexión: esta versión de la app no puede guardar el QR en el teléfono.' });
-    try {
-      await guardarCapturaPendiente({
-        idUsuario: sesion.usuario.idUsuario,
-        idOs: c.idOs,
-        idOsEquipo: c.idOsEquipo,
-        numeroOs: c.numeroOs,
-        equipo: `${c.nombre} #${String(c.numero).padStart(2, '0')}`,
-        codigo: 'qr',
-        nombreEvidencia: 'QR del equipo',
-        pagina: 1,
-        capturadoEn: new Date().toISOString(),
-        qrTexto: contenido.slice(0, 300),
-      });
-      setMensaje({
-        tipo: 'info',
-        texto: veredicto === 'coincide'
-          ? `QR verificado en el teléfono: corresponde a este equipo${c.codigoTw ? ` (${c.codigoTw})` : ''}. Se registra solo al volver la señal.`
-          : 'Etiqueta QR leída. El servidor la confirma con este equipo al volver la señal.',
-      });
-    } catch {
-      setMensaje({ tipo: 'error', texto: 'No se pudo guardar el QR en el teléfono. Inténtalo de nuevo.' });
     }
   }
 
@@ -428,7 +375,6 @@ export default function PantallaRegistroFotografico() {
           onCerrar={() => setComentando(null)}
         />
       )}
-      <CamaraApp visible={escaner} modo="qr" onCerrar={() => setEscaner(false)} onQr={(t) => void alLeerQr(t)} />
     </SafeAreaView>
   );
 }
@@ -457,9 +403,9 @@ function TarjetaEvidencia(props: {
   onComentar: (c: Comentable) => void;
 }) {
   const { e } = props;
-  // Solo las fotos llevan comentario. Si hay una toma en cola, el comentario es el de esa toma (es la última)
+  // Solo las fotos llevan comentario (una lectura de QR sin foto no). Si hay una toma en cola, el comentario es el de esa toma (es la última)
   const comentable: Comentable | null =
-    e.medio !== 'foto'
+    e.medio === 'video' || (e.medio === 'qr' && !e.tieneFoto && !props.pendiente)
       ? null
       : props.pendiente
         ? { titulo: e.nombre, texto: props.pendiente.comentario ?? '', idLocal: props.pendiente.idLocal }
@@ -473,7 +419,7 @@ function TarjetaEvidencia(props: {
   const rechazada = e.estado === 'rechazada';
   // «Ver detalles»: las forzadas, las rechazadas por la IA y las que se tomaron sin señal y se enviaron después
   const conDetalles = forzada || rechazada || e.enviadaTarde === true;
-  const conImagen = e.idEvidencia !== null && e.medio !== 'qr' && !(e.medio === 'video' && !e.tieneCuadro);
+  const conImagen = e.idEvidencia !== null && !(e.medio === 'qr' && !e.tieneFoto) && !(e.medio === 'video' && !e.tieneCuadro);
   const uri = conImagen && e.idEvidencia !== null ? urlArchivoEvidencia(props.idOs, props.idOsEquipo, e.idEvidencia, e.medio === 'video') : null;
 
   return (

@@ -40,6 +40,8 @@ export interface DatosIa {
   displayDetectado?: boolean | null;
   lectura?: string | null;
   qr?: string | null;
+  /** Código impreso en la etiqueta QR que leyó la IA. */
+  codigoLeido?: string | null;
 }
 
 export interface Evidencia {
@@ -72,6 +74,8 @@ export interface Evidencia {
   retrasoSeg?: number;
   /** Comentario opcional que el técnico escribió en la foto. Un back anterior no lo envía. */
   comentario?: string | null;
+  /** La toma tiene un archivo que mostrar (una lectura de QR sin foto no lo tiene). Un back anterior no lo envía. */
+  tieneFoto?: boolean;
 }
 
 export interface CabeceraEvidencias {
@@ -115,7 +119,7 @@ export interface CapturaEvidencia {
   codigo: CodigoEvidencia;
   /** Hoja del informe (1 para las demás). */
   pagina?: number;
-  /** Foto JPEG de la cámara de la app, o el video MP4 del encendido. Sin archivo solo en el QR. */
+  /** Foto JPEG de la cámara de la app (en el QR, la de la etiqueta), o el video MP4 del encendido. */
   archivoUri?: string;
   /** Cuadro JPEG del video: lo analiza la IA y sirve de miniatura. */
   cuadroUri?: string;
@@ -123,7 +127,7 @@ export interface CapturaEvidencia {
   /** Hora (ISO 8601, UTC) en que el teléfono tomó la captura. */
   capturadoEn: string;
   duracionSeg?: number;
-  /** Contenido leído del QR del equipo. */
+  /** Lo que decodificó la cámara del QR de la etiqueta (puede faltar: la IA revisa la foto). */
   qrTexto?: string;
   /** Comentario escrito sin señal: viaja con la foto. Con señal se guarda aparte (`comentarEvidencia`). */
   comentario?: string;
