@@ -275,7 +275,7 @@ export default function PantallaViaticosEquipo() {
                                       {g.concepto} · {soles(g.monto)}
                                     </Text>
                                     <Text style={estilos.meta} numberOfLines={1}>
-                                      {[g.tecnico, g.fecha ? diaMes(g.fecha) : null, g.tieneComprobante ? 'con comprobante' : 'sin comprobante'].filter(Boolean).join(' · ')}
+                                      {[g.tecnico, g.fecha ? `${diaMes(g.fecha)}${g.horaGasto ? ` ${g.horaGasto}` : ''}` : null, g.tieneComprobante ? 'con comprobante' : 'sin comprobante'].filter(Boolean).join(' · ')}
                                     </Text>
                                     {noCoincide && g.montoIa != null && (
                                       <Text style={estilos.alertaIa}>La IA leyó {soles(g.montoIa)}: no coincide con lo declarado.</Text>

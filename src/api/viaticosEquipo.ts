@@ -72,6 +72,7 @@ export interface GastoViaticoEquipo {
   monto: number;
   estado: EstadoGastoEquipo | string;
   fecha: string | null;
+  horaGasto?: string | null;
   tieneComprobante: boolean;
   montoIa: number | null;
   coincideIa: boolean | null;

@@ -224,7 +224,7 @@ export function FilaGasto({ gasto: g, onPress }: { gasto: Gasto; onPress: () => 
           <Text style={estilos.gastoMonto}>{`${g.moneda} ${g.monto.toFixed(2)}`}</Text>
         </View>
         <Text style={estilos.gastoSub} numberOfLines={2}>
-          {[g.codigo, `Gasto del ${diaMes(g.fecha)}`, g.numeroOs].filter(Boolean).join(' · ')}
+          {[g.codigo, `Gasto del ${diaMes(g.fecha)}${g.horaGasto ? ` ${g.horaGasto}` : ''}`, g.numeroOs].filter(Boolean).join(' · ')}
         </Text>
         {!!g.codigoProgramacion && <Text style={estilos.gastoSub}>Viático {g.codigoProgramacion}</Text>}
         <View style={estilos.filaGastoAbajo}>

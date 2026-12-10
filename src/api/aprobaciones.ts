@@ -167,6 +167,7 @@ export interface CabeceraAprobacion {
   concepto: string | null;
   monto: number | null;
   fechaGasto: string | null;
+  horaGasto?: string | null;
   descripcion: string | null;
   motivoSinFoto: string | null;
   montoIa: number | null;

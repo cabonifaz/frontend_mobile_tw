@@ -6,16 +6,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { encolarGasto } from '@/api/colaGastos';
 import { fotosVigentes, guardarProgreso, obtenerProgreso, quitarProgreso } from '@/api/progreso';
 import { ErrorApi } from '@/api/cliente';
-import { obtenerServiciosProgramados, type ServicioProgramado } from '@/api/servicios';
 import {
   enviarGasto,
   obtenerConceptosGasto,
+  obtenerOrdenesGasto,
   obtenerViaticos,
   urlFotoGasto,
   type ConceptoGasto,
   type EntradaGasto,
   type Gasto,
   type LineaViatico,
+  type OrdenGasto,
   type RepartoGasto,
   type ResultadoGasto,
   type Viatico,
@@ -30,18 +31,18 @@ import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
-import { estaEnCurso, fechaLimaHoy } from '@/utilidades/agenda';
 import { soles } from '@/utilidades/dinero';
 import { porcentaje } from '@/utilidades/progreso';
-import { errorDeFecha, fechaDeCampo, fechaParaCampo, leerMontoGasto, MAX_FOTOS_GASTO, nuevoIdCliente, sumar } from '@/utilidades/gastos';
+import { fechaHoraGasto, leerMontoGasto, MAX_FOTOS_GASTO, momentoLima, nuevoIdCliente, sumar } from '@/utilidades/gastos';
 
 /**
  * HU-25 «Rendir gasto» · HU-27 «Nueva solicitud de gasto» y «Corregir gasto observado» — una sola pantalla con tres modos (?modo=):
  *  - viatico   (?idProgramacion): el gasto sale del adelanto. Se marcan uno o varios viáticos (conceptos) y se reparte el monto; el total es la suma. Si un monto
  *              supera lo que queda de ese viático, se avisa: se rinde completo y lo aprobado de más se reembolsa al cerrar la rendición.
- *  - reembolso : el técnico pagó con su dinero. Concepto del catálogo de la intranet (y texto si es «Otro»), monto, servicio (OS en curso o programada).
+ *  - reembolso : el técnico pagó con su dinero. Concepto del catálogo de la intranet (y texto si es «Otro»), monto y OS u OM (también finalizada).
  *  - corregir  (?idGasto): un gasto OBSERVADO por el Jefe: se editan monto, descripción y fotos y vuelve a «pendiente de revisión».
- * Obligatorios: monto, fecha, descripción y al menos una foto (o el motivo de por qué no hay). La foto se toma SOLO con la cámara (sin galería).
+ * La fecha y hora del gasto se ponen solas al enviarlo (al corregir se conservan).
+ * Obligatorios: monto, descripción y al menos una foto (o el motivo de por qué no hay). La foto se toma SOLO con la cámara (sin galería).
  * Sin conexión, un gasto nuevo se guarda en el teléfono como POR ENVIAR y se envía solo (corregir necesita conexión).
  */
 type Modo = 'viatico' | 'reembolso' | 'corregir';
@@ -72,12 +73,12 @@ export default function PantallaRendirGasto() {
   }, [params.borrador, usuario]);
 
   const { datos, cargando, error } = useConsulta(async (token) => {
-    const [todo, conceptos, servicios] = await Promise.all([
+    const [todo, conceptos, ordenes] = await Promise.all([
       obtenerViaticos(token),
       modo === 'viatico' ? Promise.resolve([] as ConceptoGasto[]) : obtenerConceptosGasto(token).catch(() => [] as ConceptoGasto[]),
-      modo === 'viatico' ? Promise.resolve([] as ServicioProgramado[]) : obtenerServiciosProgramados(token, 'todos', '').catch(() => [] as ServicioProgramado[]),
+      modo === 'viatico' ? Promise.resolve([] as OrdenGasto[]) : obtenerOrdenesGasto(token).catch(() => [] as OrdenGasto[]),
     ]);
-    return { todo, conceptos, servicios };
+    return { todo, conceptos, ordenes };
   }, `${modo}|${params.idProgramacion ?? ''}|${params.idGasto ?? ''}`);
 
   const todo = datos?.todo ?? null;
@@ -134,7 +135,7 @@ export default function PantallaRendirGasto() {
             nFotos={gasto?.nFotos ?? 0}
             fotosServidor={(todo.fotos ?? []).filter((f) => f.idGasto === gasto?.idGasto).map((f) => f.orden)}
             conceptos={datos?.conceptos ?? []}
-            servicios={datos?.servicios ?? []}
+            ordenes={datos?.ordenes ?? []}
           />
         )}
       </ScrollView>
@@ -169,7 +170,7 @@ interface PropsFormulario {
   nFotos: number;
   fotosServidor: number[];
   conceptos: ConceptoGasto[];
-  servicios: ServicioProgramado[];
+  ordenes: OrdenGasto[];
   inicial: BorradorGasto | null;
 }
 
@@ -181,19 +182,17 @@ interface BorradorGasto {
   idConcepto: string | null;
   conceptoTexto: string;
   idOs: string | null;
-  fecha: string;
   descripcion: string;
   /** Archivos de la cámara. */
   fotos: string[];
   motivo: string;
 }
 
-type Resultado = { tipo: 'enviado'; r: ResultadoGasto; corregido: boolean } | { tipo: 'guardado' };
+type Resultado = { tipo: 'enviado'; r: ResultadoGasto; corregido: boolean; finalizada: boolean } | { tipo: 'guardado' };
 
 function Formulario(p: PropsFormulario) {
   const { sesion } = useSesion();
   const token = sesion?.token ?? '';
-  const hoy = fechaLimaHoy();
   const esViatico = p.origen === 'viatico';
   const corrige = p.modo === 'corregir';
 
@@ -215,9 +214,8 @@ function Formulario(p: PropsFormulario) {
   const [monto, setMonto] = useState(() => ini?.monto ?? (p.gasto && !esViatico ? String(p.gasto.monto) : ''));
   const [idConcepto, setIdConcepto] = useState<string | null>(() => (ini ? ini.idConcepto : p.gasto?.idConcepto ? String(p.gasto.idConcepto) : null));
   const [conceptoTexto, setConceptoTexto] = useState(() => ini?.conceptoTexto ?? p.gasto?.conceptoTexto ?? '');
-  const servicioInicial = p.gasto?.idOs ?? p.viatico?.idOs ?? p.servicios.find((s) => estaEnCurso(s))?.idOs ?? (p.servicios.length === 1 ? p.servicios[0].idOs : null);
+  const servicioInicial = p.gasto?.idOs ?? p.viatico?.idOs ?? p.ordenes.find((o) => o.enCurso)?.idOs ?? (p.ordenes.length === 1 ? p.ordenes[0].idOs : null);
   const [idOs, setIdOs] = useState<string | null>(() => (ini ? ini.idOs : servicioInicial ? String(servicioInicial) : null));
-  const [fecha, setFecha] = useState(() => ini?.fecha ?? fechaParaCampo(p.gasto?.fecha ?? hoy));
   const [descripcion, setDescripcion] = useState(() => ini?.descripcion ?? p.gasto?.descripcion ?? '');
   const [fotos, setFotos] = useState<FotoForm[]>(() => (ini ? ini.fotos.map((uri, i) => ({ clave: `b${i}`, uri })) : p.fotosServidor.map((o) => ({ clave: `s${o}`, orden: o }))));
   const [motivo, setMotivo] = useState(() => ini?.motivo ?? p.gasto?.motivoSinFoto ?? '');
@@ -233,7 +231,8 @@ function Formulario(p: PropsFormulario) {
   const marcadas = lineas.filter((l) => montos[l.id] !== undefined);
   const montoTotal = esViatico ? sumar(marcadas.map((l) => leerMontoGasto(montos[l.id] ?? '') ?? 0)) : (leerMontoGasto(monto) ?? 0);
   const concepto = p.conceptos.find((c) => String(c.idConcepto) === idConcepto) ?? null;
-  const fechaIso = fechaDeCampo(fecha);
+  const orden = p.ordenes.find((o) => String(o.idOs) === idOs) ?? null;
+  const ordenFinalizada = !esViatico && !!orden && (orden.finalizada || orden.rendicionCerrada);
 
   // Todo lo que falta para poder enviar (se muestra y bloquea «Enviar solicitud»)
   const faltantes: string[] = [];
@@ -246,21 +245,18 @@ function Formulario(p: PropsFormulario) {
     if (leerMontoGasto(monto) === null) faltantes.push('Ingresa el monto (hasta 2 decimales)');
     if (!idOs) faltantes.push('Elige el servicio');
   }
-  const errorFecha = errorDeFecha(fechaIso, hoy);
-  if (errorFecha) faltantes.push(errorFecha);
   if (descripcion.trim().length < 3) faltantes.push('Escribe la descripción');
   if (fotos.length === 0 && motivo.trim().length < 3) faltantes.push('Toma la foto del comprobante o indica el motivo');
   const bloqueado = faltantes.length > 0 || enviando;
 
   // HU-21: cada cambio se guarda solo en el teléfono (un gasto nuevo; corregir uno observado no es un borrador)
   const conceptoNombre = esViatico ? marcadas.map((l) => l.concepto).join(' + ') : concepto?.esOtro ? conceptoTexto.trim() : (concepto?.concepto ?? '');
-  const numeroOsBorrador = esViatico ? (p.viatico?.numeroOs ?? '') : (p.servicios.find((s) => String(s.idOs) === idOs)?.numeroOs ?? '');
-  const camposTotal = 6;
+  const numeroOsBorrador = esViatico ? (p.viatico?.numeroOs ?? '') : (orden?.numeroOs ?? '');
+  const camposTotal = 5;
   const camposHechos = [
     esViatico ? marcadas.length > 0 && marcadas.every((l) => leerMontoGasto(montos[l.id] ?? '') !== null) : !!concepto && (!concepto.esOtro || conceptoTexto.trim().length >= 2),
     esViatico ? marcadas.length > 0 : leerMontoGasto(monto) !== null,
     esViatico ? true : !!idOs,
-    !errorFecha,
     descripcion.trim().length >= 3,
     fotos.length > 0 || motivo.trim().length >= 3,
   ].filter(Boolean).length;
@@ -279,11 +275,11 @@ function Formulario(p: PropsFormulario) {
         ruta: '/rendir-gasto',
         params: { modo: p.modo, ...(esViatico && p.viatico ? { idProgramacion: String(p.viatico.idProgramacion) } : {}), borrador: `gasto-${idCliente}` },
         descartable: true,
-        borrador: { idCliente, montos, monto, idConcepto, conceptoTexto, idOs, fecha, descripcion, fotos: fotos.flatMap((f) => (f.uri ? [f.uri] : [])), motivo } satisfies BorradorGasto,
+        borrador: { idCliente, montos, monto, idConcepto, conceptoTexto, idOs, descripcion, fotos: fotos.flatMap((f) => (f.uri ? [f.uri] : [])), motivo } satisfies BorradorGasto,
       });
     }, 800);
     return () => clearTimeout(t);
-  }, [corrige, resultado, usuario, hayContenido, idCliente, conceptoNombre, montoTotal, numeroOsBorrador, camposHechos, p.modo, p.viatico, esViatico, montos, monto, idConcepto, conceptoTexto, idOs, fecha, descripcion, fotos, motivo]);
+  }, [corrige, resultado, usuario, hayContenido, idCliente, conceptoNombre, montoTotal, numeroOsBorrador, camposHechos, p.modo, p.viatico, esViatico, montos, monto, idConcepto, conceptoTexto, idOs, descripcion, fotos, motivo]);
   useEffect(() => {
     if (!resultado || !usuario) return;
     terminado.current = true;
@@ -307,14 +303,16 @@ function Formulario(p: PropsFormulario) {
 
   async function enviar() {
     setExceso(false);
-    if (!fechaIso) return;
+    // El momento del registro (aunque se envíe después por falta de señal)
+    const ahora = momentoLima();
     const idOsFinal = esViatico ? (p.gasto?.idOs ?? p.viatico?.idOs ?? 0) : Number(idOs);
     const entrada: EntradaGasto = {
       idCliente,
       origen: p.origen,
       idOs: idOsFinal,
       monto: montoTotal,
-      fechaGasto: fechaIso,
+      fechaGasto: ahora.fecha,
+      horaGasto: ahora.hora,
       descripcion: descripcion.trim(),
       ...(esViatico
         ? { reparto: marcadas.map((l) => ({ idViaticoLinea: l.id, monto: leerMontoGasto(montos[l.id] ?? '') ?? 0 })) }
@@ -326,11 +324,11 @@ function Formulario(p: PropsFormulario) {
     setEnviando(true);
     try {
       const r = await enviarGasto(token, corrige ? (p.gasto?.idGasto ?? 0) : 0, entrada, nuevas);
-      setResultado({ tipo: 'enviado', r: r.resultado, corregido: corrige });
+      setResultado({ tipo: 'enviado', r: r.resultado, corregido: corrige, finalizada: ordenFinalizada });
     } catch (e) {
       if (!corrige && e instanceof ErrorApi && e.estadoHttp === 0 && sesion) {
         const nombre = esViatico ? marcadas.map((l) => l.concepto).join(' + ') : concepto?.esOtro ? conceptoTexto.trim() : (concepto?.concepto ?? 'Gasto');
-        const numeroOs = esViatico ? (p.viatico?.numeroOs ?? '') : (p.servicios.find((s) => s.idOs === idOsFinal)?.numeroOs ?? '');
+        const numeroOs = esViatico ? (p.viatico?.numeroOs ?? '') : (p.ordenes.find((o) => o.idOs === idOsFinal)?.numeroOs ?? '');
         try {
           await encolarGasto(sesion.usuario.idUsuario, entrada, nuevas, { concepto: nombre, numeroOs, creadoEn: new Date().toISOString() });
           setResultado({ tipo: 'guardado' });
@@ -434,24 +432,23 @@ function Formulario(p: PropsFormulario) {
       )}
 
       <CampoTexto
-        etiqueta="Fecha del gasto * (dd/mm/aaaa)"
-        value={fecha}
-        onChangeText={setFecha}
-        keyboardType="numbers-and-punctuation"
-        error={errorFecha && fecha.trim() ? errorFecha : null}
-        testID="fecha"
+        etiqueta="Fecha y hora del gasto"
+        value={corrige ? fechaHoraGasto(p.gasto?.fecha, p.gasto?.horaGasto) : 'Se registra sola al enviar'}
+        editable={false}
+        testID="fecha-hora"
       />
 
       {!esViatico && (
         <Selector
-          etiqueta="Servicio * (tus OS programadas)"
-          placeholder="Elegir servicio"
-          opciones={p.servicios.map((s) => ({ valor: String(s.idOs), texto: `${s.numeroOs} · ${s.cliente ?? 'Sin cliente'}` }))}
+          etiqueta="OS u OM * (también las finalizadas)"
+          placeholder="Elegir orden"
+          opciones={p.ordenes.map((o) => ({ valor: String(o.idOs), texto: [o.numeroOs, o.cliente ?? 'Sin cliente', o.finalizada ? 'Finalizada' : null].filter(Boolean).join(' · ') }))}
           valor={idOs}
           onCambio={setIdOs}
           testID="servicio"
         />
       )}
+      {ordenFinalizada && <Aviso tipo="info" mensaje="Orden finalizada: el gasto se registra igual y se avisa a Jefatura para que lo revise." />}
 
       <CampoTexto
         etiqueta="Descripción *"
@@ -573,7 +570,9 @@ function PantallaResultado({ resultado, monto, onOtro }: { resultado: Resultado;
       <Text style={[estilos.nota, { textAlign: 'center' }]}>
         {guardado
           ? 'No hay señal. La solicitud y su foto se enviarán solas al volver la conexión; queda como POR ENVIAR en Solicitudes.'
-          : 'Se notificó al Jefe de Operaciones; lo revisa en la intranet. Lo aprobado se reembolsa o se descuenta al cerrar la rendición.'}
+          : resultado.tipo === 'enviado' && resultado.finalizada
+            ? 'La orden está finalizada: se notificó al Jefe de Operaciones y al jefe del área, y quedó el aviso en tus notificaciones.'
+            : 'Se notificó al Jefe de Operaciones; lo revisa en la intranet. Lo aprobado se reembolsa o se descuenta al cerrar la rendición.'}
       </Text>
       {r?.coincideIa === false && r.montoIa != null && (
         <Aviso tipo="info" mensaje={`La IA leyó ${soles(r.montoIa)} en el comprobante y no coincide con el monto declarado: revisa que los datos coincidan con la foto.`} />

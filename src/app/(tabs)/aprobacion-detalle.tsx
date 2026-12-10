@@ -21,6 +21,7 @@ import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { inicialesDe } from '@/utilidades/aprobaciones';
 import { diaMesHora } from '@/utilidades/viaticos';
+import { fechaHoraGasto } from '@/utilidades/gastos';
 
 /**
  * HU-31 — Detalle de una evidencia forzada (HU-12), un ensayo guardado con error (HU-10) o un gasto rendido (HU-26/27) para el jefe.
@@ -151,6 +152,7 @@ export default function PantallaAprobacionDetalle() {
                 {tipo === 'gasto' && <Dato titulo="CÓDIGO" valor={c.codigo ?? '—'} />}
                 {tipo === 'gasto' && <Dato titulo="CONCEPTO" valor={c.concepto ?? '—'} />}
                 {tipo === 'gasto' && <Dato titulo="MONTO" valor={soles(c.monto)} />}
+                {tipo === 'gasto' && <Dato titulo="FECHA Y HORA DEL GASTO" valor={fechaHoraGasto(c.fechaGasto, c.horaGasto)} />}
                 {tipo === 'gasto' && <Dato titulo="ORIGEN" valor={c.origen === 'reembolso' ? 'Reembolso' : 'Viático asignado'} />}
               </View>
               {!!c.detalle && <Text style={estilos.detalle}>{c.detalle}</Text>}

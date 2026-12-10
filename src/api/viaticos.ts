@@ -13,6 +13,7 @@ import { mockViaticos } from './mockViaticos';
  *  - Depositado  : el viático asignado ya lo depositó Contabilidad (se marca en la intranet).
  *  - Rendido     : gastos que no fueron rechazados. Por rendir = asignado - rendido.
  *  - Activo      : la rendición de esa programación aún no se cerró. Finalizado = rendición cerrada (con saldo final).
+ * Un gasto puede ir sobre una OS u OM ya finalizada (GET api/movil/viaticos/ordenes → SP_ObtenerOrdenesGastoMovil).
  * HU-27: rendir un gasto (del adelanto con reparto, o reembolso), corregir uno observado y pedir sus fotos (POST/PUT api/movil/viaticos/gastos).
  */
 export interface ResumenViaticos {
@@ -108,6 +109,10 @@ export interface Gasto {
   montoIa?: number | null;
   coincideIa?: boolean | null;
   nFotos?: number;
+  /** "HH:mm" (hora de Lima) en que se registró; null en los anteriores. */
+  horaGasto?: string | null;
+  /** Registrado con la rendición cerrada u orden finalizada sin programación: no entra en el saldo. */
+  fueraRendicion?: boolean;
 }
 
 /** Una parte de un gasto rendida contra una línea del adelanto. */
@@ -168,6 +173,23 @@ export async function obtenerConceptosGasto(token: string): Promise<ConceptoGast
   return r.datos ?? [];
 }
 
+/** OS u OM del técnico sobre la que puede registrar un gasto, incluidas las finalizadas. */
+export interface OrdenGasto {
+  idOs: number;
+  numeroOs: string;
+  tipo: string;
+  cliente: string | null;
+  fechaEjecucion: string | null;
+  finalizada: boolean;
+  rendicionCerrada: boolean;
+  enCurso: boolean;
+}
+
+export async function obtenerOrdenesGasto(token: string): Promise<OrdenGasto[]> {
+  if (entorno.usarMock) return mockViaticos.ordenes();
+  return (await solicitar<OrdenGasto[]>('/api/movil/viaticos/ordenes', { token })).datos ?? [];
+}
+
 /** Campo "datos" del multipart (mismo formato que el back). */
 export interface EntradaGasto {
   /** GUID de la app: un reintento con el mismo valor no duplica el gasto. */
@@ -179,6 +201,8 @@ export interface EntradaGasto {
   monto: number;
   /** yyyy-MM-dd */
   fechaGasto: string;
+  /** HH:mm — fecha y hora son el momento del registro, las pone la app. */
+  horaGasto?: string;
   descripcion?: string;
   reparto?: { idViaticoLinea: number; monto: number }[];
   motivoSinFoto?: string;

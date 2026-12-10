@@ -1,4 +1,4 @@
-import type { ConceptoGasto, EntradaGasto, Gasto, LineaViatico, ResultadoGasto, Viatico, ViaticosYGastos } from './viaticos';
+import type { ConceptoGasto, EntradaGasto, Gasto, LineaViatico, OrdenGasto, ResultadoGasto, Viatico, ViaticosYGastos } from './viaticos';
 
 /**
  * Modo demo de HU-25 / HU-26 (mismos campos que GET api/movil/viaticos), con los datos de los mockups:
@@ -78,6 +78,13 @@ function datos(): ViaticosYGastos {
 }
 
 export const mockViaticos = {
+  async ordenes(): Promise<OrdenGasto[]> {
+    await esperar(200);
+    return [
+      { idOs: 1, numeroOs: 'OS-000001', tipo: 'OS', cliente: 'Cliente Demo', fechaEjecucion: '2026-12-10', finalizada: false, rendicionCerrada: false, enCurso: true },
+      { idOs: 2, numeroOs: 'OM-000002', tipo: 'OM', cliente: 'Cliente Demo', fechaEjecucion: '2026-11-20', finalizada: true, rendicionCerrada: true, enCurso: false },
+    ];
+  },
   async conceptos(): Promise<ConceptoGasto[]> {
     await esperar(200);
     return [

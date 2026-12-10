@@ -15,7 +15,7 @@ import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { monto } from '@/utilidades/dinero';
-import { fechaCorta } from '@/utilidades/formato';
+import { fechaHoraGasto } from '@/utilidades/gastos';
 import { diaMesHora, seguimientoGasto, type PasoSeguimiento } from '@/utilidades/viaticos';
 
 /**
@@ -114,7 +114,8 @@ export default function PantallaSolicitudGasto() {
 
             <View style={estilos.datos}>
               <Dato titulo="CONCEPTO" valor={g.concepto} />
-              <Dato titulo="FECHA DEL GASTO" valor={fechaCorta(g.fecha) || '—'} />
+              <Dato titulo="FECHA Y HORA DEL GASTO" valor={fechaHoraGasto(g.fecha, g.horaGasto)} />
+              {g.fueraRendicion && <Dato titulo="RENDICIÓN" valor="Fuera de la rendición (orden finalizada)" />}
               <Dato titulo="SERVICIO" valor={g.numeroOs} />
               <Dato titulo="PROGRAMACIÓN" valor={g.codigoProgramacion ?? '—'} />
               <Dato titulo="COMPROBANTE" valor={g.tieneComprobante ? 'Con foto' : 'Sin foto'} />
