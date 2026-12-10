@@ -179,3 +179,13 @@ export function textoAdicionales(subidas: number, enCola: number): string {
 export function tituloServicio(c: Pick<CabeceraEvidencias, 'servicioSigla' | 'nombre' | 'numero'>): string {
   return `SERVICIO: ${c.servicioSigla ? `${c.servicioSigla} · ` : ''}${c.nombre} #${String(c.numero).padStart(2, '0')}`;
 }
+
+/** Tomas que la IA compara con la foto Inicial para verificar que sea la misma balanza: se piden después de ella. */
+export const CODIGOS_MISMA_BALANZA: readonly string[] = ['encendido', 'desmontaje', 'abierto', 'prueba', 'final'];
+
+/** True si antes de esta toma hay que tomar la Inicial (todavía no está en el servidor ni guardada en el teléfono). */
+export function faltaInicial(codigo: string, evidencias: readonly { codigo: string; idEvidencia: number | null }[], enCola: ReadonlySet<string>): boolean {
+  if (!CODIGOS_MISMA_BALANZA.includes(codigo)) return false;
+  return !enCola.has('inicial') && !evidencias.some((e) => e.codigo === 'inicial' && e.idEvidencia !== null);
+}
+

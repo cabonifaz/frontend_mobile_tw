@@ -22,21 +22,7 @@ import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
-import {
-  ETIQUETA_EN_COLA,
-  EVIDENCIA_ADICIONAL,
-  estaCompleta,
-  etiquetaEvidencia,
-  siguientePagina,
-  textoAdicionales,
-  textoAvance,
-  textoDuracion,
-  textoEnCola,
-  textoFaltan,
-  textoForzadas,
-  textoRetraso,
-  tituloServicio,
-} from '@/utilidades/evidencias';
+import { ETIQUETA_EN_COLA, EVIDENCIA_ADICIONAL, estaCompleta, etiquetaEvidencia, siguientePagina, textoAdicionales, textoAvance, textoDuracion, textoEnCola, textoFaltan, textoForzadas, textoRetraso, tituloServicio, faltaInicial } from '@/utilidades/evidencias';
 
 /**
  * HU-11 — Registro fotográfico y validación IA (con HU-12 evidencia forzada y HU-13 microvideo de encendido).
@@ -133,6 +119,10 @@ export default function PantallaRegistroFotografico() {
     // El QR rechazado (también el que se envió después de estar sin señal) se puede forzar sin volver a leerlo
     if (e.medio === 'qr' && e.estado === 'rechazada' && e.idEvidencia !== null) {
       return setQrRechazado({ idEvidencia: e.idEvidencia, motivo: e.motivoRechazoIa, leido: e.resultadoIa?.qr ?? null });
+    }
+    // La IA verifica que sea la misma balanza comparando con la Inicial: se toma primero
+    if (faltaInicial(e.codigo, actual?.evidencias ?? [], enCola)) {
+      return setMensaje({ tipo: 'info', texto: 'Primero toma la foto «Inicial»: con ella se verifica que sea la misma balanza durante todo el trabajo.' });
     }
     const abrir = (pagina = 1) => (e.medio === 'qr' ? setEscaner(true) : setCaptura({ evidencia: e, pagina }));
     if (e.estado === 'pendiente' || e.estado === 'rechazada') return abrir(1);

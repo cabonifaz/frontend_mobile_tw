@@ -443,3 +443,9 @@ aprueba esa evidencia** (`SP_ResolverEvidenciaForzada` → `SP_AplicarPlacaForza
 En ambos casos queda en `equipo_historial`. Antes de decidir, el detalle de la aprobación muestra qué cambiará (`SP_EvaluarPlacaForzada`).
 Script: `database/_aplicar_equipo_por_placa.sql`.
 
+## Verificación de la misma balanza
+
+La foto **Inicial** es la referencia. En `encendido`, `desmontaje`, `abierto`, `prueba` y `final` el servidor envía a la IA la Inicial junto con la toma; si se ve
+claramente otro equipo, la toma se rechaza con «No parece la misma balanza…». Se puede repetir o forzar sin detener el trabajo; al forzarla queda anotada en las
+observaciones del equipo (`os_equipo_observacion`). La app pide tomar la Inicial antes que esas tomas. Script: `database/_aplicar_misma_balanza.sql`.
+

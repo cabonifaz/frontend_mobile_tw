@@ -590,7 +590,9 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
             // La IA leyó en la placa una serie distinta: al aprobar Jefatura, el equipo se actualiza
             evidencia.codigo === 'placa' && /no coincide con la del equipo/i.test(resultado?.motivoRechazo ?? '')
               ? 'La placa parece ser de otro equipo. Si Jefatura la aprueba, el servicio y el informe pasarán a los datos de la placa.'
-              : null
+              : /no parece la misma balanza/i.test(resultado?.motivoRechazo ?? '')
+                ? 'Si continúas, quedará anotado en las observaciones del equipo y Jefatura lo revisará.'
+                : null
           }
           onAceptar={aceptarForzada}
           onCerrar={() => setForzando(false)}
