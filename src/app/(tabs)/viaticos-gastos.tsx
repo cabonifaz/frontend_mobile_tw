@@ -232,7 +232,7 @@ export default function PantallaViaticosGastos() {
             <OpcionHoja
               icono="receipt-outline"
               titulo="Solicitar reembolso"
-              texto="Gasto que pagaste tú en un servicio programado."
+              texto="Gasto aparte del viático, en una OS u OM (también finalizada)."
               etiqueta="FOTO O MOTIVO OBLIGATORIO"
               onPress={() => {
                 setHoja(false);
