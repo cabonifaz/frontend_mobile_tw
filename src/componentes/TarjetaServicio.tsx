@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
 import type { ServicioProgramado } from '@/api/servicios';
 import { colores, radios } from '@/tema/colores';
@@ -34,6 +35,7 @@ function indicadores(s: ServicioProgramado): Indicador[] {
         ? { icono: 'shield-outline', texto: 'SSOMA bloqueado', tono: 'rojo' }
         : { icono: 'alert-circle-outline', texto: 'SSOMA pendiente', tono: 'naranja' },
   ];
+  if (s.pendienteConformidad) lista.unshift({ icono: 'time-outline', texto: 'Pendiente por la conformidad del cliente', tono: 'naranja' });
   const alerta = s.alertaPredictiva?.trim();
   if (alerta) {
     lista.push({ icono: 'warning-outline', texto: `Alerta predictiva: ${alerta}`, tono: 'naranja' });
@@ -103,6 +105,18 @@ export function TarjetaServicio({ servicio: s, onVerDetalle }: Props) {
             {abierto ? 'Ocultar resumen' : `Ver resumen${documentos ? ' · ' + documentos : ''}`}
           </Text>
           <Ionicons name={abierto ? 'chevron-up' : 'chevron-down'} size={20} color={colores.primario} />
+        </Pressable>
+      )}
+
+      {s.pendienteConformidad && (
+        <Pressable
+          onPress={() => router.push({ pathname: '/constancia', params: { id: String(s.idOs) } })}
+          style={estilos.conformidad}
+          accessibilityRole="button"
+          testID={`conformidad-${s.numeroOs}`}
+        >
+          <Ionicons name="qr-code-outline" size={18} color={colores.primario} />
+          <Text style={estilos.resumenTexto}>Constancia y link de firma</Text>
         </Pressable>
       )}
 
@@ -202,6 +216,7 @@ export function TarjetaServicio({ servicio: s, onVerDetalle }: Props) {
 }
 
 const estilos = StyleSheet.create({
+  conformidad: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, marginTop: 10, borderWidth: 1.5, borderColor: colores.primario, borderRadius: radios.boton },
   tarjeta: {
     backgroundColor: colores.tarjeta,
     borderRadius: radios.tarjeta,

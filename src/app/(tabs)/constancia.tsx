@@ -1,17 +1,18 @@
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
-import { firmarConstancia, generarConstancia, obtenerConstanciaConRespaldo, type Constancia, type Trazos } from '@/api/firmas';
+import { firmarConstancia, generarConstancia, obtenerConstanciaConRespaldo, obtenerEnlaceFirma, type Constancia, type EnlaceFirma, type Trazos } from '@/api/firmas';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
+import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { fechaCorta } from '@/utilidades/formato';
@@ -50,6 +51,7 @@ export default function PantallaConstancia() {
   const [ocupado, setOcupado] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
   const [actualizada, setActualizada] = useState<Constancia | null>(null);
+  const [enlace, setEnlace] = useState<EnlaceFirma | null>(null);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('Servicio no válido.', 400, 1);
@@ -72,6 +74,29 @@ export default function PantallaConstancia() {
   const k = actualizada ?? datos?.constancia ?? null;
   const c = k?.cabecera;
   const estado = c ? resultadoConstancia(c) : 'sin_firma';
+  const esperaConformidad = !!c && !c.firmada && !c.cerradaEn && c.informes > 0 && c.completos >= c.informes;
+
+  // El cliente firma desde su equipo: la pantalla se entera sola
+  useRefrescoAutomatico(
+    useCallback(async () => {
+      setActualizada(null);
+      await recargar();
+    }, [recargar]),
+    30,
+  );
+
+  async function pedirEnlace() {
+    if (ocupado) return;
+    setOcupado(true);
+    setMensaje(null);
+    try {
+      setEnlace(await obtenerEnlaceFirma(token, idOs));
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo generar el enlace.' });
+    } finally {
+      setOcupado(false);
+    }
+  }
 
   function abrirFirma() {
     setTrazos([]);
@@ -133,7 +158,7 @@ export default function PantallaConstancia() {
         ) : error || !k || !c ? (
           <Aviso tipo="error" mensaje={error ?? 'No se encontró el servicio.'} />
         ) : estado === 'falta' || estado === 'cerrado' ? (
-          <Resultado k={k} cerrado={estado === 'cerrado'} idOs={idOs} />
+          <Resultado k={k} cerrado={estado === 'cerrado'} idOs={idOs} ocupado={ocupado} error={mensaje?.tipo === 'error' ? mensaje.texto : null} onTerminar={() => void generar()} />
         ) : (
           <>
             <Text style={estilos.subtitulo}>
@@ -208,6 +233,21 @@ export default function PantallaConstancia() {
               </View>
             )}
 
+            {esperaConformidad && (
+              <>
+                <View style={estilos.falta} testID="pendiente-conformidad">
+                  <Text style={estilos.faltaTitulo}>
+                    <Ionicons name="time-outline" size={15} color={colores.amarilloTexto} /> Pendiente por la conformidad del cliente
+                  </Text>
+                  <Text style={estilos.linea}>El servicio se cierra cuando el cliente firme: desde su enlace, en este teléfono o en formato físico.</Text>
+                </View>
+                <Pressable onPress={() => void pedirEnlace()} disabled={ocupado} style={[estilos.boton, estilos.botonPrimario, ocupado && { opacity: 0.45 }]} accessibilityRole="button" testID="enlace-firma">
+                  <Ionicons name="qr-code-outline" size={20} color={colores.blanco} />
+                  <Text style={estilos.botonPrimarioTexto}>Link o QR para el cliente</Text>
+                </Pressable>
+              </>
+            )}
+
             <Pressable onPress={abrirFirma} style={[estilos.boton, estilos.botonPrimario]} accessibilityRole="button" testID="firma-cliente">
               <Ionicons name="create-outline" size={20} color={colores.blanco} />
               <Text style={estilos.botonPrimarioTexto}>{c.firmada ? 'Cambiar firma del cliente' : 'Firma cliente'}</Text>
@@ -243,6 +283,40 @@ export default function PantallaConstancia() {
         )}
       </ScrollView>
 
+      <Modal visible={!!enlace && !c?.firmada} animationType="slide" onRequestClose={() => setEnlace(null)}>
+        <SafeAreaView style={estilos.area}>
+          <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+            <View style={estilos.tituloFila}>
+              <Pressable onPress={() => setEnlace(null)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cerrar">
+                <Ionicons name="close" size={26} color={colores.titulo} />
+              </Pressable>
+              <Text style={estilos.titulo}>Firma del cliente</Text>
+            </View>
+            {enlace && (
+              <>
+                <Text style={estilos.linea}>El cliente escanea el QR o abre el link, revisa los informes y firma. Al firmar, el link deja de funcionar.</Text>
+                <View style={estilos.qrCaja}>
+                  <Image source={{ uri: `data:image/png;base64,${enlace.qrPng}` }} style={estilos.qr} resizeMode="contain" accessibilityLabel="Código QR de firma" />
+                </View>
+                <Text selectable style={[estilos.linea, { textAlign: 'center' }]}>
+                  {enlace.url}
+                </Text>
+                {!!enlace.venceEn && <Text style={estilos.ayuda}>Válido hasta el {fechaCorta(enlace.venceEn)}</Text>}
+                <Pressable
+                  onPress={() => void Share.share({ message: `Total Weight · Revisa los informes y firma la conformidad del servicio ${enlace.numeroOs}: ${enlace.url}` })}
+                  style={[estilos.boton, estilos.botonPrimario]}
+                  accessibilityRole="button"
+                  testID="compartir-enlace"
+                >
+                  <Ionicons name="share-social-outline" size={20} color={colores.blanco} />
+                  <Text style={estilos.botonPrimarioTexto}>Compartir link</Text>
+                </Pressable>
+              </>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
       <Modal visible={modal} animationType="slide" onRequestClose={() => setModal(false)}>
         <SafeAreaView style={estilos.area}>
           <ScrollView scrollEnabled={!firmando} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
@@ -277,8 +351,8 @@ export default function PantallaConstancia() {
   );
 }
 
-/** "Falta una firma" (generada con responsables pendientes) o "Servicio cerrado". */
-function Resultado({ k, cerrado, idOs }: { k: Constancia; cerrado: boolean; idOs: number }) {
+/** "Falta una firma" (generada sin poder cerrar) o "Servicio cerrado". */
+function Resultado({ k, cerrado, idOs, ocupado, error, onTerminar }: { k: Constancia; cerrado: boolean; idOs: number; ocupado: boolean; error: string | null; onTerminar: () => void }) {
   const c = k.cabecera;
   const envio = etiquetaEnvio(c.envioEstado);
   const trazos = trazosDesde(c.trazos);
@@ -330,6 +404,13 @@ function Resultado({ k, cerrado, idOs }: { k: Constancia; cerrado: boolean; idOs
             );
           })}
         </View>
+      )}
+
+      {!cerrado && !!error && <Aviso tipo="error" mensaje={error} />}
+      {!cerrado && c.puedeGenerar && (
+        <Pressable onPress={onTerminar} disabled={ocupado} style={[estilos.boton, estilos.botonOscuro, ocupado && { opacity: 0.45 }]} accessibilityRole="button" testID="terminar-cierre">
+          {ocupado ? <ActivityIndicator color={colores.blanco} /> : <Text style={estilos.botonPrimarioTexto}>Terminar y cerrar el servicio</Text>}
+        </Pressable>
       )}
 
       {!cerrado && (
@@ -405,4 +486,6 @@ const estilos = StyleSheet.create({
   pillTexto: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.3 },
   falta: { backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: radios.tarjeta, padding: 12, gap: 8, marginBottom: 4 },
   faltaTitulo: { fontSize: 15.5, fontWeight: '800', color: colores.amarilloTexto },
+  qrCaja: { alignSelf: 'center', backgroundColor: colores.blanco, padding: 12, borderRadius: radios.tarjeta, borderWidth: 1, borderColor: colores.bordeSuave },
+  qr: { width: 240, height: 240 },
 });

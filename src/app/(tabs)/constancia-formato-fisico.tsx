@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
-import { constanciaFormatoFisico, firmarResponsableFisico } from '@/api/firmas';
+import { constanciaFormatoFisico } from '@/api/firmas';
 import { Aviso } from '@/componentes/Aviso';
 import { CamaraApp } from '@/componentes/CamaraApp';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
@@ -24,9 +24,8 @@ export default function PantallaConstanciaFormatoFisico() {
   const usuario = sesion?.usuario;
   const token = sesion?.token ?? '';
   const d = useDiseno();
-  const params = useLocalSearchParams<{ id?: string; clave?: string }>();
+  const params = useLocalSearchParams<{ id?: string }>();
   const idOs = Number(params.id);
-  const clave = /^[0-9a-f]{32}$/.test(params.clave ?? '') ? params.clave! : null;
   const valido = Number.isInteger(idOs) && idOs > 0;
   const [camara, setCamara] = useState(false);
   const [foto, setFoto] = useState<string | null>(null);
@@ -43,9 +42,8 @@ export default function PantallaConstanciaFormatoFisico() {
     setOcupado(true);
     setError(null);
     try {
-      if (clave) await firmarResponsableFisico(token, idOs, clave, { fotoUri: foto, nombre });
-      else await constanciaFormatoFisico(token, idOs, { fotoUri: foto, nombre });
-      router.replace(clave ? { pathname: '/firma-informes', params: { id: String(idOs) } } : { pathname: '/constancia', params: { id: String(idOs) } });
+      await constanciaFormatoFisico(token, idOs, { fotoUri: foto, nombre });
+      router.replace({ pathname: '/constancia', params: { id: String(idOs) } });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar el formato físico.');
     } finally {
@@ -65,7 +63,7 @@ export default function PantallaConstanciaFormatoFisico() {
             Formato físico
           </Text>
         </View>
-        <Text style={estilos.subtitulo}>{clave ? 'Firma del responsable en papel' : 'Constancia de servicio en papel'}</Text>
+        <Text style={estilos.subtitulo}>Constancia de servicio en papel</Text>
 
         {!valido ? (
           <Aviso tipo="error" mensaje="Servicio no válido." />
@@ -73,7 +71,7 @@ export default function PantallaConstanciaFormatoFisico() {
           <>
             <View style={estilos.info}>
               <Ionicons name="information-circle-outline" size={20} color={colores.primario} />
-              <Text style={estilos.infoTexto}>{clave ? 'Usa esta opción si el responsable firmó el formato en papel.' : 'Usa esta opción si el cliente firmó la constancia en papel.'}</Text>
+              <Text style={estilos.infoTexto}>Usa esta opción si el cliente firmó la constancia en papel.</Text>
             </View>
 
             {foto ? (
@@ -113,7 +111,7 @@ export default function PantallaConstanciaFormatoFisico() {
                 accessibilityState={{ disabled: !puede }}
                 testID="guardar-formato-fisico"
               >
-                {ocupado ? <ActivityIndicator color={colores.blanco} /> : <Text style={estilos.botonPrimarioTexto}>{clave ? 'Guardar firma' : 'Guardar constancia'}</Text>}
+                {ocupado ? <ActivityIndicator color={colores.blanco} /> : <Text style={estilos.botonPrimarioTexto}>Guardar constancia</Text>}
               </Pressable>
             </View>
           </>

@@ -38,6 +38,8 @@ export interface ServicioProgramado {
    * cuando envíe el texto la tarjeta lo muestra sin cambios en la app.
    */
   alertaPredictiva?: string | null;
+  /** Trabajo terminado (todos los informes generados) y falta la firma del cliente. */
+  pendienteConformidad?: boolean;
   estadoGeneral: EstadoGeneralServicio;
   motivoBloqueo: string | null;
   // Lo que la intranet registra en Programación Operativa (opcionales: no vienen si el back aún no tiene el SP actualizado).
