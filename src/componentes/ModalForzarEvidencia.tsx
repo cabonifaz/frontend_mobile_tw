@@ -8,13 +8,15 @@ interface Props {
   /** Nombre de la evidencia: "Placa de identificación", "QR"… */
   nombre: string;
   esVideo?: boolean;
+  /** Consecuencia propia de esta toma (p. ej. la placa es de otro equipo). */
+  aviso?: string | null;
   /** Fuerza la toma. Si falla debe lanzar el error: se muestra y la ventana queda abierta. */
   onAceptar: (motivo: string) => Promise<void>;
   onCerrar: () => void;
 }
 
 /** HU-12 — Aceptar una toma rechazada: consecuencias y motivo obligatorio. Se monta solo mientras está abierta. */
-export function ModalForzarEvidencia({ nombre, esVideo = false, onAceptar, onCerrar }: Props) {
+export function ModalForzarEvidencia({ nombre, esVideo = false, aviso, onAceptar, onCerrar }: Props) {
   const [motivo, setMotivo] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +57,11 @@ export function ModalForzarEvidencia({ nombre, esVideo = false, onAceptar, onCer
               <Ionicons name="eye-outline" size={14} /> Queda <Text style={{ fontWeight: '800' }}>visible para Jefatura</Text>.
             </Text>
           </View>
+          {!!aviso && (
+            <Text style={estilos.aviso} testID="aviso-forzar">
+              {aviso}
+            </Text>
+          )}
           <Text style={estilos.etiqueta}>Escribe el motivo *</Text>
           <TextInput
             value={motivo}
@@ -94,6 +101,7 @@ const estilos = StyleSheet.create({
   texto: { color: colores.textoSecundario, fontSize: 15, lineHeight: 21 },
   cajaRoja: { backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FCA5A5', borderRadius: 12, padding: 12, gap: 6 },
   cajaRojaTexto: { color: colores.titulo, fontSize: 15.5, lineHeight: 22 },
+  aviso: { backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FED7AA', borderRadius: 12, padding: 12, color: colores.titulo, fontSize: 14.5, lineHeight: 21 },
   etiqueta: { fontSize: 17, fontWeight: '700', color: colores.titulo, marginTop: 6 },
   campo: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, padding: 12, fontSize: 16, minHeight: 84, textAlignVertical: 'top', color: colores.texto },
   contador: { textAlign: 'right', color: colores.textoSecundario, fontSize: 13.5 },

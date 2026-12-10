@@ -432,3 +432,14 @@ Agregar un equipo como objetivo nuevo (todos los objetivos ya iniciados) no pide
 
 Tabla `reemplazo_equipo_os` (migración 141). Script: `database/_aplicar_reemplazo_equipo_aprobacion.sql`.
 
+## Actualización del equipo por diferencia en la placa
+
+Si la IA lee en la placa una serie distinta a la del equipo, la foto se rechaza y el técnico puede forzarla. **El equipo cambia recién cuando Jefatura
+aprueba esa evidencia** (`SP_ResolverEvidenciaForzada` → `SP_AplicarPlacaForzada`):
+
+- La serie es de otro equipo del cliente: ese equipo pasa a ser el del objetivo y recibe las fotos y datos ya registrados.
+- La serie no existe: se corrigen serie, marca, modelo y capacidad de la ficha actual con lo leído en la placa.
+
+En ambos casos queda en `equipo_historial`. Antes de decidir, el detalle de la aprobación muestra qué cambiará (`SP_EvaluarPlacaForzada`).
+Script: `database/_aplicar_equipo_por_placa.sql`.
+

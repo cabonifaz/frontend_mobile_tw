@@ -582,7 +582,20 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
       </Modal>
 
       {/* HU-12 — Aceptar foto rechazada: consecuencias y motivo obligatorio */}
-      {forzando && <ModalForzarEvidencia nombre={evidencia.nombre} esVideo={esVideo} onAceptar={aceptarForzada} onCerrar={() => setForzando(false)} />}
+      {forzando && (
+        <ModalForzarEvidencia
+          nombre={evidencia.nombre}
+          esVideo={esVideo}
+          aviso={
+            // La IA leyó en la placa una serie distinta: al aprobar Jefatura, el equipo se actualiza
+            evidencia.codigo === 'placa' && /no coincide con la del equipo/i.test(resultado?.motivoRechazo ?? '')
+              ? 'La placa parece ser de otro equipo. Si Jefatura la aprueba, el servicio y el informe pasarán a los datos de la placa.'
+              : null
+          }
+          onAceptar={aceptarForzada}
+          onCerrar={() => setForzando(false)}
+        />
+      )}
     </SafeAreaView>
   );
 }
