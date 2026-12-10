@@ -11,9 +11,11 @@ import { conRespaldo, type ConRespaldo } from './respaldo';
  *   POST api/movil/servicios/{idOs}/firma-informes/{clave}/fisico        → multipart: foto del formato físico y nombre de quien firmó
  *   GET  api/movil/servicios/{idOs}/constancia                           → SP_ObtenerConstanciaMovil
  *   POST api/movil/servicios/{idOs}/constancia/firma | fisico | generar  → SP_GuardarConstanciaMovil (devuelven la constancia; "generar" cierra el servicio si todo está firmado)
+ *   POST api/movil/servicios/{idOs}/constancia/enlace                    → SP_CrearEnlaceFirmaMovil (URL y QR de la conformidad del cliente)
+ *   POST api/movil/servicios/{idOs}/firma-informes/{clave}/enlace        → SP_CrearEnlaceFirmaResponsableMovil (URL y QR para que ese responsable firme)
  * El back decide todo (informes completos, responsables, plazo de 48 h, firmas iguales entre responsables, cierre y envío): la app solo dibuja y muestra.
  * La firma por dispositivo viaja como TRAZOS normalizados (cada punto entre 0 y 1 del lienzo): no hay imagen. Firmar y generar exigen conexión.
- * Pendiente (necesita una página pública de firma que aún no existe): "Enviar link" y "Generar QR". Pendiente: guardar la constancia sin conexión y enviarla al volver la señal.
+ * "Enviar link" y "Generar QR" abren la página pública del backend (/firma/{token}). Pendiente: guardar la constancia sin conexión y enviarla al volver la señal.
  */
 
 /** Cada trazo es una lista de puntos [x, y] entre 0 y 1; hay un trazo por cada vez que el dedo toca la pantalla. */
@@ -357,11 +359,15 @@ const mockFirmas = {
   },
 };
 
-/** URL y QR para que el cliente revise los informes y dé su conformidad. Devuelve el mismo enlace mientras siga vigente; deja de servir cuando firma. */
-export async function obtenerEnlaceFirma(token: string, idOs: number): Promise<EnlaceFirma> {
+/**
+ * URL y QR para firmar desde otro celular. Sin `clave`: conformidad del cliente en la constancia. Con `clave`: ese responsable firma solo sus informes.
+ * Devuelve el mismo enlace mientras siga vigente; deja de servir cuando se firma.
+ */
+export async function obtenerEnlaceFirma(token: string, idOs: number, clave?: string): Promise<EnlaceFirma> {
   if (entorno.usarMock) {
     // PNG de 1 × 1: en la demostración no hay un servidor que dibuje el QR
     return { url: 'https://ejemplo.invalid/firma/demostracion', qrPng: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', venceEn: null, numeroOs: 'OS-000845' };
   }
-  return (await solicitar<EnlaceFirma>(`${ruta(idOs)}/constancia/enlace`, { token, metodo: 'POST' })).datos!;
+  const destino = clave ? `firma-informes/${encodeURIComponent(clave)}/enlace` : 'constancia/enlace';
+  return (await solicitar<EnlaceFirma>(`${ruta(idOs)}/${destino}`, { token, metodo: 'POST' })).datos!;
 }

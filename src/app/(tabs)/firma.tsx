@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
-import { firmarResponsable, obtenerFirmas, type ResponsableFirma, type Trazos } from '@/api/firmas';
+import { firmarResponsable, obtenerEnlaceFirma, obtenerFirmas, type EnlaceFirma, type ResponsableFirma, type Trazos } from '@/api/firmas';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
+import { compartirEnlace, ModalEnlaceFirma } from '@/componentes/ModalEnlaceFirma';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
+import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { MOTIVO_AUSENTE_MAX, firmaSuficiente, motivoAusenteValido, siguienteResponsable, textoPaso, textoUnaFirma } from '@/utilidades/firmas';
@@ -18,8 +20,8 @@ import { MOTIVO_AUSENTE_MAX, firmaSuficiente, motivoAusenteValido, siguienteResp
 /**
  * HU-17 — "Firma del responsable". Se llega desde la lista de informes con los responsables de los informes marcados (uno detrás de otro: "1 Rosa Quispe — 2 Luis Torres")
  * y también con "Editar firma". Una sola firma vale para todos los informes del responsable. Por dispositivo se dibuja en el lienzo; "Cliente ausente" deja constancia de la
- * aceptación tácita (la firma sigue pendiente); "Formato físico" lleva a tomar la foto del papel. "Enviar link" y "Generar QR" necesitan una página pública de firma que aún
- * no existe: salen deshabilitados. El servidor rechaza una firma igual a la de OTRO responsable de la misma orden ("Firma repetida"): se muestra con su motivo.
+ * aceptación tácita (la firma sigue pendiente); "Formato físico" lleva a tomar la foto del papel. "Enviar link" y "Generar QR" dan al responsable una página donde firma sus
+ * informes desde su propio celular; la pantalla se entera sola y sigue con el siguiente. El servidor rechaza una firma igual a la de OTRO responsable de la misma orden ("Firma repetida"): se muestra con su motivo.
  */
 export default function PantallaFirma() {
   const { sesion } = useSesion();
@@ -41,8 +43,11 @@ export default function PantallaFirma() {
   const [firmados, setFirmados] = useState<string[]>([]);
   const [ausente, setAusente] = useState(false);
   const [motivo, setMotivo] = useState('');
+  const [enlace, setEnlace] = useState<EnlaceFirma | null>(null);
+  /** Responsable al que ya se le envió el link o se le mostró el QR: se espera su firma. */
+  const [esperando, setEsperando] = useState<string | null>(null);
 
-  const { datos, cargando, error } = useConsulta(async (tk) => {
+  const { datos, cargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('No hay responsables para firmar.', 400, 1);
     const [firmas, cargos] = await Promise.all([obtenerFirmas(tk, idOs), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
     return { firmas, cargos };
@@ -54,6 +59,30 @@ export default function PantallaFirma() {
   const r = responsables.find((x) => x.clave === claveActual);
   const cliente = datos?.firmas.cabecera.cliente;
   const previa = r && editar && r.firma === 'firmado' ? r.trazos : null;
+  const firmoPorEnlace = !!r && esperando === r.clave && r.firma === 'firmado';
+
+  useRefrescoAutomatico(
+    useCallback(async () => {
+      if (esperando) await recargar();
+    }, [esperando, recargar]),
+    15,
+  );
+
+  async function pedirEnlace(como: 'link' | 'qr') {
+    if (!r || ocupado) return;
+    setOcupado(true);
+    setMensaje(null);
+    try {
+      const e = await obtenerEnlaceFirma(token, idOs, r.clave);
+      setEsperando(r.clave);
+      if (como === 'qr') setEnlace(e);
+      else await compartirEnlace(e, `${r.nombre}, revisa y firma tus informes`);
+    } catch (e) {
+      setMensaje(e instanceof Error ? e.message : 'No se pudo generar el link.');
+    } finally {
+      setOcupado(false);
+    }
+  }
 
   function avanzar(textoOk: string) {
     const siguiente = siguienteResponsable(claves, claveActual);
@@ -165,12 +194,21 @@ export default function PantallaFirma() {
 
             <View style={estilos.opciones}>
               <Opcion texto="Firmar en dispositivo" activa />
-              <Opcion texto="Enviar link" deshabilitada />
-              <Opcion texto="Generar QR" deshabilitada />
+              <Opcion texto="Enviar link" onPress={() => void pedirEnlace('link')} testID="enviar-link" />
+              <Opcion texto="Generar QR" onPress={() => void pedirEnlace('qr')} testID="generar-qr" />
               <Opcion texto="Cliente ausente" onPress={() => setAusente(true)} testID="cliente-ausente" />
               <Opcion texto="Formato físico" onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs), clave: r.clave } })} testID="formato-fisico" />
             </View>
-            <Text style={estilos.proximamente}>El link y el QR para la conformidad del cliente están en «Constancia de servicio».</Text>
+            {firmoPorEnlace ? (
+              <View style={{ marginBottom: 10 }} testID="firmado-por-enlace">
+                <Aviso tipo="info" mensaje={`${r.nombre} ya firmó desde su celular.`} />
+                <Pressable onPress={() => avanzar(`Firma de ${r.nombre} registrada.`)} style={[estilos.boton, estilos.botonPrimario, { flex: 0, marginTop: 8 }]} accessibilityRole="button" testID="continuar-firma">
+                  <Text style={estilos.botonPrimarioTexto}>Continuar</Text>
+                </Pressable>
+              </View>
+            ) : esperando === r.clave ? (
+              <Text style={estilos.proximamente}>Esperando la firma de {r.nombre} desde el link…</Text>
+            ) : null}
 
             {rechazo ? (
               <View style={estilos.rechazo} testID="firma-repetida">
@@ -227,6 +265,14 @@ export default function PantallaFirma() {
           </>
         )}
       </ScrollView>
+
+      <ModalEnlaceFirma
+        enlace={firmoPorEnlace ? null : enlace}
+        titulo="Firma del responsable"
+        explicacion={`${r?.nombre ?? 'El responsable'} escanea el QR o abre el link, revisa sus informes y firma. Al firmar, el link deja de funcionar.`}
+        para="Revisa y firma tus informes"
+        onCerrar={() => setEnlace(null)}
+      />
 
       <Modal visible={ausente} transparent animationType="fade" onRequestClose={() => setAusente(false)}>
         <View style={estilos.velo}>

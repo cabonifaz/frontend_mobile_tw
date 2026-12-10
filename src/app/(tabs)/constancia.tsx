@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -10,6 +10,7 @@ import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
+import { ModalEnlaceFirma } from '@/componentes/ModalEnlaceFirma';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
@@ -283,39 +284,13 @@ export default function PantallaConstancia() {
         )}
       </ScrollView>
 
-      <Modal visible={!!enlace && !c?.firmada} animationType="slide" onRequestClose={() => setEnlace(null)}>
-        <SafeAreaView style={estilos.area}>
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-            <View style={estilos.tituloFila}>
-              <Pressable onPress={() => setEnlace(null)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cerrar">
-                <Ionicons name="close" size={26} color={colores.titulo} />
-              </Pressable>
-              <Text style={estilos.titulo}>Firma del cliente</Text>
-            </View>
-            {enlace && (
-              <>
-                <Text style={estilos.linea}>El cliente escanea el QR o abre el link, revisa los informes y firma. Al firmar, el link deja de funcionar.</Text>
-                <View style={estilos.qrCaja}>
-                  <Image source={{ uri: `data:image/png;base64,${enlace.qrPng}` }} style={estilos.qr} resizeMode="contain" accessibilityLabel="Código QR de firma" />
-                </View>
-                <Text selectable style={[estilos.linea, { textAlign: 'center' }]}>
-                  {enlace.url}
-                </Text>
-                {!!enlace.venceEn && <Text style={estilos.ayuda}>Válido hasta el {fechaCorta(enlace.venceEn)}</Text>}
-                <Pressable
-                  onPress={() => void Share.share({ message: `Total Weight · Revisa los informes y firma la conformidad del servicio ${enlace.numeroOs}: ${enlace.url}` })}
-                  style={[estilos.boton, estilos.botonPrimario]}
-                  accessibilityRole="button"
-                  testID="compartir-enlace"
-                >
-                  <Ionicons name="share-social-outline" size={20} color={colores.blanco} />
-                  <Text style={estilos.botonPrimarioTexto}>Compartir link</Text>
-                </Pressable>
-              </>
-            )}
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
+      <ModalEnlaceFirma
+        enlace={c?.firmada ? null : enlace}
+        titulo="Firma del cliente"
+        explicacion="El cliente escanea el QR o abre el link, revisa los informes y firma. Al firmar, el link deja de funcionar."
+        para="Revisa los informes y firma la conformidad"
+        onCerrar={() => setEnlace(null)}
+      />
 
       <Modal visible={modal} animationType="slide" onRequestClose={() => setModal(false)}>
         <SafeAreaView style={estilos.area}>
@@ -486,6 +461,4 @@ const estilos = StyleSheet.create({
   pillTexto: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.3 },
   falta: { backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: radios.tarjeta, padding: 12, gap: 8, marginBottom: 4 },
   faltaTitulo: { fontSize: 15.5, fontWeight: '800', color: colores.amarilloTexto },
-  qrCaja: { alignSelf: 'center', backgroundColor: colores.blanco, padding: 12, borderRadius: radios.tarjeta, borderWidth: 1, borderColor: colores.bordeSuave },
-  qr: { width: 240, height: 240 },
 });
