@@ -86,8 +86,8 @@ export default function PantallaSolicitudGasto() {
               <Text style={estilos.montoEtiqueta}>MONTO RENDIDO</Text>
               <Text style={estilos.montoValor}>{monto(g.monto, g.moneda)}</Text>
               <EtiquetaGasto estado={g.estado} />
-              {g.estado === 'aprobado' && !!viatico && (
-                <Text style={estilos.montoNota}>Cubierto por el adelanto · se liquida al cerrar la rendición</Text>
+              {g.estado === 'aprobado' && (!!viatico || g.fueraRendicion) && (
+                <Text style={estilos.montoNota}>{g.fueraRendicion ? 'Se paga aparte del viático' : 'Cubierto por el adelanto · se liquida al cerrar la rendición'}</Text>
               )}
             </View>
 
@@ -115,7 +115,7 @@ export default function PantallaSolicitudGasto() {
             <View style={estilos.datos}>
               <Dato titulo="CONCEPTO" valor={g.concepto} />
               <Dato titulo="FECHA Y HORA DEL GASTO" valor={fechaHoraGasto(g.fecha, g.horaGasto)} />
-              {g.fueraRendicion && <Dato titulo="RENDICIÓN" valor="Fuera de la rendición (orden finalizada)" />}
+              {g.fueraRendicion && <Dato titulo="PAGO" valor="Gasto aparte del viático" />}
               <Dato titulo="SERVICIO" valor={g.numeroOs} />
               <Dato titulo="PROGRAMACIÓN" valor={g.codigoProgramacion ?? '—'} />
               <Dato titulo="COMPROBANTE" valor={g.tieneComprobante ? 'Con foto' : 'Sin foto'} />

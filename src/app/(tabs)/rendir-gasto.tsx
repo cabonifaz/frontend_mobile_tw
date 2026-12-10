@@ -33,7 +33,7 @@ import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { soles } from '@/utilidades/dinero';
 import { porcentaje } from '@/utilidades/progreso';
-import { fechaHoraGasto, leerMontoGasto, MAX_FOTOS_GASTO, momentoLima, nuevoIdCliente, sumar } from '@/utilidades/gastos';
+import { errorDeFecha, fechaDeCampo, fechaHoraGasto, fechaParaCampo, leerMontoGasto, MAX_FOTOS_GASTO, momentoLima, nuevoIdCliente, sumar } from '@/utilidades/gastos';
 
 /**
  * HU-25 «Rendir gasto» · HU-27 «Nueva solicitud de gasto» y «Corregir gasto observado» — una sola pantalla con tres modos (?modo=):
@@ -41,8 +41,9 @@ import { fechaHoraGasto, leerMontoGasto, MAX_FOTOS_GASTO, momentoLima, nuevoIdCl
  *              supera lo que queda de ese viático, se avisa: se rinde completo y lo aprobado de más se reembolsa al cerrar la rendición.
  *  - reembolso : el técnico pagó con su dinero. Concepto del catálogo de la intranet (y texto si es «Otro»), monto y OS u OM (también finalizada).
  *  - corregir  (?idGasto): un gasto OBSERVADO por el Jefe: se editan monto, descripción y fotos y vuelve a «pendiente de revisión».
- * La fecha y hora del gasto se ponen solas al enviarlo (al corregir se conservan).
- * Obligatorios: monto, descripción y al menos una foto (o el motivo de por qué no hay). La foto se toma SOLO con la cámara (sin galería).
+ * VIÁTICO (rendir lo asignado por Jefatura) y GASTO (aparte de lo asignado, modo reembolso) son distintos: en el viático el técnico indica la fecha; en el gasto
+ * la fecha y hora se ponen solas al enviarlo (al corregir se conservan).
+ * Obligatorios: monto, fecha, descripción y al menos una foto (o el motivo de por qué no hay). La foto se toma SOLO con la cámara (sin galería).
  * Sin conexión, un gasto nuevo se guarda en el teléfono como POR ENVIAR y se envía solo (corregir necesita conexión).
  */
 type Modo = 'viatico' | 'reembolso' | 'corregir';
@@ -182,6 +183,8 @@ interface BorradorGasto {
   idConcepto: string | null;
   conceptoTexto: string;
   idOs: string | null;
+  /** Solo el viático: la fecha que indica el técnico. */
+  fecha?: string;
   descripcion: string;
   /** Archivos de la cámara. */
   fotos: string[];
@@ -216,6 +219,7 @@ function Formulario(p: PropsFormulario) {
   const [conceptoTexto, setConceptoTexto] = useState(() => ini?.conceptoTexto ?? p.gasto?.conceptoTexto ?? '');
   const servicioInicial = p.gasto?.idOs ?? p.viatico?.idOs ?? p.ordenes.find((o) => o.enCurso)?.idOs ?? (p.ordenes.length === 1 ? p.ordenes[0].idOs : null);
   const [idOs, setIdOs] = useState<string | null>(() => (ini ? ini.idOs : servicioInicial ? String(servicioInicial) : null));
+  const [fecha, setFecha] = useState(() => ini?.fecha ?? fechaParaCampo(p.gasto?.fecha ?? momentoLima().fecha));
   const [descripcion, setDescripcion] = useState(() => ini?.descripcion ?? p.gasto?.descripcion ?? '');
   const [fotos, setFotos] = useState<FotoForm[]>(() => (ini ? ini.fotos.map((uri, i) => ({ clave: `b${i}`, uri })) : p.fotosServidor.map((o) => ({ clave: `s${o}`, orden: o }))));
   const [motivo, setMotivo] = useState(() => ini?.motivo ?? p.gasto?.motivoSinFoto ?? '');
@@ -245,6 +249,9 @@ function Formulario(p: PropsFormulario) {
     if (leerMontoGasto(monto) === null) faltantes.push('Ingresa el monto (hasta 2 decimales)');
     if (!idOs) faltantes.push('Elige el servicio');
   }
+  const fechaIso = fechaDeCampo(fecha);
+  const errorFecha = esViatico ? errorDeFecha(fechaIso, momentoLima().fecha) : null;
+  if (errorFecha) faltantes.push(errorFecha);
   if (descripcion.trim().length < 3) faltantes.push('Escribe la descripción');
   if (fotos.length === 0 && motivo.trim().length < 3) faltantes.push('Toma la foto del comprobante o indica el motivo');
   const bloqueado = faltantes.length > 0 || enviando;
@@ -252,11 +259,12 @@ function Formulario(p: PropsFormulario) {
   // HU-21: cada cambio se guarda solo en el teléfono (un gasto nuevo; corregir uno observado no es un borrador)
   const conceptoNombre = esViatico ? marcadas.map((l) => l.concepto).join(' + ') : concepto?.esOtro ? conceptoTexto.trim() : (concepto?.concepto ?? '');
   const numeroOsBorrador = esViatico ? (p.viatico?.numeroOs ?? '') : (orden?.numeroOs ?? '');
-  const camposTotal = 5;
+  const camposTotal = esViatico ? 6 : 5;
   const camposHechos = [
     esViatico ? marcadas.length > 0 && marcadas.every((l) => leerMontoGasto(montos[l.id] ?? '') !== null) : !!concepto && (!concepto.esOtro || conceptoTexto.trim().length >= 2),
     esViatico ? marcadas.length > 0 : leerMontoGasto(monto) !== null,
     esViatico ? true : !!idOs,
+    ...(esViatico ? [!errorFecha] : []),
     descripcion.trim().length >= 3,
     fotos.length > 0 || motivo.trim().length >= 3,
   ].filter(Boolean).length;
@@ -275,11 +283,11 @@ function Formulario(p: PropsFormulario) {
         ruta: '/rendir-gasto',
         params: { modo: p.modo, ...(esViatico && p.viatico ? { idProgramacion: String(p.viatico.idProgramacion) } : {}), borrador: `gasto-${idCliente}` },
         descartable: true,
-        borrador: { idCliente, montos, monto, idConcepto, conceptoTexto, idOs, descripcion, fotos: fotos.flatMap((f) => (f.uri ? [f.uri] : [])), motivo } satisfies BorradorGasto,
+        borrador: { idCliente, montos, monto, idConcepto, conceptoTexto, idOs, fecha, descripcion, fotos: fotos.flatMap((f) => (f.uri ? [f.uri] : [])), motivo } satisfies BorradorGasto,
       });
     }, 800);
     return () => clearTimeout(t);
-  }, [corrige, resultado, usuario, hayContenido, idCliente, conceptoNombre, montoTotal, numeroOsBorrador, camposHechos, p.modo, p.viatico, esViatico, montos, monto, idConcepto, conceptoTexto, idOs, descripcion, fotos, motivo]);
+  }, [corrige, resultado, usuario, hayContenido, idCliente, conceptoNombre, montoTotal, numeroOsBorrador, camposHechos, camposTotal, p.modo, p.viatico, esViatico, montos, monto, idConcepto, conceptoTexto, idOs, fecha, descripcion, fotos, motivo]);
   useEffect(() => {
     if (!resultado || !usuario) return;
     terminado.current = true;
@@ -303,7 +311,8 @@ function Formulario(p: PropsFormulario) {
 
   async function enviar() {
     setExceso(false);
-    // El momento del registro (aunque se envíe después por falta de señal)
+    if (esViatico && !fechaIso) return;
+    // En el gasto, el momento del registro (aunque se envíe después por falta de señal)
     const ahora = momentoLima();
     const idOsFinal = esViatico ? (p.gasto?.idOs ?? p.viatico?.idOs ?? 0) : Number(idOs);
     const entrada: EntradaGasto = {
@@ -311,8 +320,7 @@ function Formulario(p: PropsFormulario) {
       origen: p.origen,
       idOs: idOsFinal,
       monto: montoTotal,
-      fechaGasto: ahora.fecha,
-      horaGasto: ahora.hora,
+      ...(esViatico ? { fechaGasto: fechaIso as string } : { fechaGasto: ahora.fecha, horaGasto: ahora.hora }),
       descripcion: descripcion.trim(),
       ...(esViatico
         ? { reparto: marcadas.map((l) => ({ idViaticoLinea: l.id, monto: leerMontoGasto(montos[l.id] ?? '') ?? 0 })) }
@@ -343,12 +351,12 @@ function Formulario(p: PropsFormulario) {
     }
   }
 
-  if (resultado) return <PantallaResultado resultado={resultado} monto={montoTotal} onOtro={() => router.replace({ pathname: '/rendir-gasto', params: { modo: p.modo === 'corregir' ? 'reembolso' : p.modo, idProgramacion: String(p.viatico?.idProgramacion ?? '') } })} />;
+  if (resultado) return <PantallaResultado resultado={resultado} monto={montoTotal} esViatico={esViatico} onOtro={() => router.replace({ pathname: '/rendir-gasto', params: { modo: p.modo === 'corregir' ? 'reembolso' : p.modo, idProgramacion: String(p.viatico?.idProgramacion ?? '') } })} />;
 
   return (
     <View style={{ gap: 14, marginTop: 6 }}>
       <Text style={estilos.subtitulo}>
-        {esViatico ? `${p.viatico?.numeroOs ?? ''} · ${p.viatico?.codigo ?? ''}` : 'Reembolso · lo revisa el Jefe de Operaciones'}
+        {esViatico ? `${p.viatico?.numeroOs ?? ''} · ${p.viatico?.codigo ?? ''}` : 'Gasto aparte del viático · lo aprueba el Jefe de Operaciones'}
       </Text>
 
       {corrige && !!p.gasto?.comentarioRevision && (
@@ -431,12 +439,23 @@ function Formulario(p: PropsFormulario) {
         </>
       )}
 
-      <CampoTexto
-        etiqueta="Fecha y hora del gasto"
-        value={corrige ? fechaHoraGasto(p.gasto?.fecha, p.gasto?.horaGasto) : 'Se registra sola al enviar'}
-        editable={false}
-        testID="fecha-hora"
-      />
+      {esViatico ? (
+        <CampoTexto
+          etiqueta="Fecha en que gastaste * (dd/mm/aaaa)"
+          value={fecha}
+          onChangeText={setFecha}
+          keyboardType="numbers-and-punctuation"
+          error={errorFecha && fecha.trim() ? errorFecha : null}
+          testID="fecha"
+        />
+      ) : (
+        <CampoTexto
+          etiqueta="Fecha y hora del gasto"
+          value={corrige ? fechaHoraGasto(p.gasto?.fecha, p.gasto?.horaGasto) : 'Se registra sola al enviar'}
+          editable={false}
+          testID="fecha-hora"
+        />
+      )}
 
       {!esViatico && (
         <Selector
@@ -557,7 +576,7 @@ function Formulario(p: PropsFormulario) {
   );
 }
 
-function PantallaResultado({ resultado, monto, onOtro }: { resultado: Resultado; monto: number; onOtro: () => void }) {
+function PantallaResultado({ resultado, monto, esViatico, onOtro }: { resultado: Resultado; monto: number; esViatico: boolean; onOtro: () => void }) {
   const guardado = resultado.tipo === 'guardado';
   const r = resultado.tipo === 'enviado' ? resultado.r : null;
   return (
@@ -571,8 +590,10 @@ function PantallaResultado({ resultado, monto, onOtro }: { resultado: Resultado;
         {guardado
           ? 'No hay señal. La solicitud y su foto se enviarán solas al volver la conexión; queda como POR ENVIAR en Solicitudes.'
           : resultado.tipo === 'enviado' && resultado.finalizada
-            ? 'La orden está finalizada: se notificó al Jefe de Operaciones y al jefe del área, y quedó el aviso en tus notificaciones.'
-            : 'Se notificó al Jefe de Operaciones; lo revisa en la intranet. Lo aprobado se reembolsa o se descuenta al cerrar la rendición.'}
+            ? 'La orden está finalizada: se notificó al Jefe de Operaciones y al jefe del área. Si lo aprueban, se paga aparte del viático.'
+            : esViatico
+              ? 'Se notificó al Jefe de Operaciones para que lo apruebe. Lo aprobado se liquida al cerrar la rendición.'
+              : 'Se notificó al Jefe de Operaciones para que lo apruebe. Si lo aprueba, se paga aparte del viático.'}
       </Text>
       {r?.coincideIa === false && r.montoIa != null && (
         <Aviso tipo="info" mensaje={`La IA leyó ${soles(r.montoIa)} en el comprobante y no coincide con el monto declarado: revisa que los datos coincidan con la foto.`} />
