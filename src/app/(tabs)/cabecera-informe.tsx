@@ -170,7 +170,7 @@ export default function PantallaCabeceraInforme() {
         detalle: { ...cab.detalle, guardado: cab.detalle.guardado || ed.checks !== undefined || ed.celdas !== undefined || ed.tipoEquipo !== undefined || ed.suma !== undefined || ed.comp !== undefined || ed.anillos !== undefined },
         recomendaciones: recs.filter((t) => t.trim()).map((titulo, i) => ({ idRecomendacion: i, codigo: '', titulo, descripcion: null, prioridad: 'alta', plazo: null })),
         sinRecomendaciones: sinRecs,
-        fallas: fallas.map((f, i) => ({ ...f, idObservacion: i, codigo: '', clasificacionNombre: null, componenteNombre: null, pruebas: f.pruebas.map((p, j) => ({ ...p, orden: j, error: 0, emp: null, resultado: null })) })),
+        fallas: fallas.map((f, i) => ({ ...f, idObservacion: i, codigo: '', clasificacionNombre: null, pruebas: f.pruebas.map((p, j) => ({ ...p, orden: j, error: 0, emp: null, resultado: null })) })),
         sinFallas,
         diagnostico: diag,
       }
@@ -709,7 +709,6 @@ export default function PantallaCabeceraInforme() {
           e={eDiv}
           unidad={unidad}
           clasificaciones={cab.opciones.clasificaciones}
-          componentes={cab.opciones.componentes}
           inicial={modal.inicial}
           esNueva={modal.indice === null}
           onGuardar={guardarFalla}
@@ -723,7 +722,7 @@ export default function PantallaCabeceraInforme() {
 /** Una falla guardada → lo editable en el modal. */
 function fallaDesdeCuerpo(c: CuerpoFalla): FallaEditable {
   return fallaDesde({
-    idObservacion: 0, codigo: '', clasificacion: c.clasificacion, componente: c.componente, clasificacionNombre: null, componenteNombre: null, descripcion: c.descripcion,
+    idObservacion: 0, codigo: '', clasificacion: c.clasificacion, clasificacionNombre: null, descripcion: c.descripcion,
     severidad: c.severidad, fotos: c.fotos,
     pruebas: c.pruebas.map((p, i) => ({ tipo: p.tipo, orden: i + 1, posicion: p.posicion, carga: p.carga, indicacion: p.indicacion, error: 0, emp: null, resultado: null })),
   });
@@ -833,14 +832,13 @@ function TarjetaFalla(props: { falla: CuerpoFalla; clase: string | null; e: numb
   const { falla, cab } = props;
   const sev = falla.severidad as Severidad;
   const claNombre = cab.opciones.clasificaciones.find((c) => c.codigo === falla.clasificacion)?.nombre ?? falla.clasificacion;
-  const comNombre = cab.opciones.componentes.find((c) => c.codigo === falla.componente)?.nombre ?? falla.componente;
   const filas = calcularLecturas(props.clase, props.e, falla.pruebas.map((p) => ({ posicion: p.posicion, carga: String(p.carga), indicacion: String(p.indicacion) })));
   const tipo = falla.pruebas[0]?.tipo ?? 'repetibilidad';
   return (
     <View style={estilos.falla} testID="tarjeta-falla">
       <Pressable onPress={props.editable ? props.onEditar : undefined} accessibilityRole="button">
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
-          <Text style={[estilos.fallaTitulo, { flex: 1 }]}>{comNombre}</Text>
+          <Text style={[estilos.fallaTitulo, { flex: 1 }]}>{claNombre}</Text>
           <View style={[estilos.pill, { backgroundColor: sev === 'critica' ? colores.rojoEtiquetaFondo : sev === 'alta' ? '#FFEDD5' : colores.amarilloFondo }]}>
             <Text style={[estilos.pillTexto, { color: sev === 'critica' ? colores.rojoEtiquetaTexto : sev === 'alta' ? '#9A3412' : colores.amarilloTexto }]}>{textoSeveridad(sev).toUpperCase()}</Text>
           </View>
@@ -853,9 +851,6 @@ function TarjetaFalla(props: { falla: CuerpoFalla; clase: string | null; e: numb
               <Text style={estilos.chipTexto}>{falla.fotos.length} {falla.fotos.length === 1 ? 'foto' : 'fotos'}</Text>
             </View>
           )}
-          <View style={estilos.chip}>
-            <Text style={estilos.chipTexto}>{claNombre} · {comNombre}</Text>
-          </View>
           <View style={[estilos.chip, { backgroundColor: colores.verdeEtiquetaFondo }]}>
             <Ionicons name="flask-outline" size={13} color={colores.verdeEtiquetaTexto} />
             <Text style={[estilos.chipTexto, { color: colores.verdeEtiquetaTexto }]}>CON PRUEBA</Text>

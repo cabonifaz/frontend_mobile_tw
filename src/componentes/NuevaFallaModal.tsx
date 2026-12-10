@@ -36,7 +36,6 @@ interface Props {
   e: number | null;
   unidad: string;
   clasificaciones: OpcionInforme[];
-  componentes: OpcionInforme[];
   /** La falla que se edita (vacía para una nueva). */
   inicial: FallaEditable;
   esNueva: boolean;
@@ -45,7 +44,7 @@ interface Props {
 }
 
 /**
- * HU-15 — "Nueva falla": clasificación*, componente*, severidad*, descripción*, fotos y la prueba que la justifica* (Repetibilidad / Pesaje / Excentricidad):
+ * HU-15 — "Nueva falla": clasificación*, severidad*, descripción*, fotos y la prueba que la justifica* (Repetibilidad / Pesaje / Excentricidad):
  * el técnico digita L e I y el sistema calcula E = I − L y marca en rojo las lecturas fuera de EMP. REGLA: no se guarda una falla sin su prueba.
  * Las fotos se toman con la cámara de la app y se suben al momento (exigen conexión); al guardar la cabecera quedan vinculadas a la falla.
  */
@@ -60,7 +59,7 @@ export function NuevaFallaModal(props: Props) {
   );
 }
 
-function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones, componentes, inicial, esNueva, onGuardar, onCerrar }: Props) {
+function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones, inicial, esNueva, onGuardar, onCerrar }: Props) {
   const [f, setF] = useState<FallaEditable>(inicial);
   const [error, setError] = useState<string | null>(null);
   const [camara, setCamara] = useState(false);
@@ -68,10 +67,6 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
   const cerrada = useRef(false);
 
   const filas = useMemo(() => calcularLecturas(clase, e, f.lecturas), [clase, e, f.lecturas]);
-  const opcionesComponente = useMemo(
-    () => componentes.filter((c) => !f.clasificacion || c.clasificacion === f.clasificacion).map((c) => ({ valor: c.codigo, texto: c.nombre })),
-    [componentes, f.clasificacion],
-  );
 
   function guardar() {
     const mensaje = errorFalla(f) ?? (f.lecturas.some((l) => indicacionInvalida(l.indicacion, e)) ? AVISO_INDICACION_ENTERA : null);
@@ -109,21 +104,14 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
           </Pressable>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, paddingTop: 4, gap: 14 }}>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Selector
-                etiqueta="Clasificación *"
-                placeholder="Elige"
-                opciones={clasificaciones.map((c) => ({ valor: c.codigo, texto: c.nombre }))}
-                valor={f.clasificacion}
-                onCambio={(v) => setF((x) => ({ ...x, clasificacion: v, componente: x.clasificacion === v ? x.componente : null }))}
-                testID="falla-clasificacion"
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Selector etiqueta="Componente *" placeholder="Elige" opciones={opcionesComponente} valor={f.componente} onCambio={(v) => setF((x) => ({ ...x, componente: v }))} testID="falla-componente" />
-            </View>
-          </View>
+          <Selector
+            etiqueta="Clasificación *"
+            placeholder="Elige"
+            opciones={clasificaciones.map((c) => ({ valor: c.codigo, texto: c.nombre }))}
+            valor={f.clasificacion}
+            onCambio={(v) => setF((x) => ({ ...x, clasificacion: v }))}
+            testID="falla-clasificacion"
+          />
 
           <View>
             <Text style={estilos.etiqueta}>Severidad *</Text>

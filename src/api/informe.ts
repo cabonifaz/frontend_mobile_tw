@@ -107,9 +107,7 @@ export interface Falla {
   idObservacion: number;
   codigo: string;
   clasificacion: string;
-  componente: string;
   clasificacionNombre: string | null;
-  componenteNombre: string | null;
   descripcion: string;
   severidad: Severidad | string;
   /** Ids de evidencia de sus fotos (se ven con urlArchivoEvidencia). */
@@ -153,7 +151,6 @@ export interface Diagnostico {
 export interface OpcionInforme {
   codigo: string;
   nombre: string;
-  /** Solo en los componentes: la clasificación a la que pertenecen. */
   clasificacion: string | null;
 }
 
@@ -167,14 +164,13 @@ export interface CabeceraInforme {
   pruebasGenerales: PruebasGenerales;
   comentarioPruebas: string | null;
   diagnostico: Diagnostico;
-  opciones: { tiposEquipo: OpcionInforme[]; clasificaciones: OpcionInforme[]; componentes: OpcionInforme[] };
+  opciones: { tiposEquipo: OpcionInforme[]; clasificaciones: OpcionInforme[] };
 }
 
 // ── Lo que se envía al guardar: una sección que no va, no se toca ───────────────────────────────
 
 export interface CuerpoFalla {
   clasificacion: string;
-  componente: string;
   severidad: Severidad;
   descripcion: string;
   fotos: number[];
@@ -298,13 +294,6 @@ const CLAS = [
   { codigo: 'mecanica', nombre: 'Mecánica', clasificacion: null },
   { codigo: 'estructural', nombre: 'Estructural', clasificacion: null },
 ];
-const COMP = [
-  { codigo: 'caja_conexiones', nombre: 'Caja de conexiones', clasificacion: 'electrica' },
-  { codigo: 'celda_carga', nombre: 'Celda de carga', clasificacion: 'electrica' },
-  { codigo: 'indicador', nombre: 'Indicador', clasificacion: 'electronica' },
-  { codigo: 'plataforma', nombre: 'Plataforma', clasificacion: 'mecanica' },
-  { codigo: 'estructura', nombre: 'Estructura', clasificacion: 'estructural' },
-];
 const CHECKS = ['Desmontaje de balanza', 'Revisión de celda(s)', 'Revisión de tarjetas electrónicas', 'Limpieza de carcasa', 'Revisión y/o limpieza de estructura', 'Pintado de estructura',
   'Revisión de piezas mecánicas', 'Ajuste con pesas patrones', 'Revisión de caja sumatoria', 'Pruebas de correcto funcionamiento', 'Balanza queda operativa'];
 
@@ -328,9 +317,7 @@ function cabeceraDemo(): CabeceraInforme {
     idObservacion: i + 1,
     codigo: `OBS-${String(i + 1).padStart(2, '0')}`,
     clasificacion: f.clasificacion,
-    componente: f.componente,
     clasificacionNombre: CLAS.find((c) => c.codigo === f.clasificacion)?.nombre ?? null,
-    componenteNombre: COMP.find((c) => c.codigo === f.componente)?.nombre ?? null,
     descripcion: f.descripcion,
     severidad: f.severidad,
     fotos: f.fotos,
@@ -399,7 +386,7 @@ function cabeceraDemo(): CabeceraInforme {
     },
     comentarioPruebas: demo.comentario,
     diagnostico: demo.diag,
-    opciones: { tiposEquipo: [{ codigo: 'balanza_plataforma_industrial', nombre: 'Plataforma', clasificacion: null }], clasificaciones: CLAS, componentes: COMP },
+    opciones: { tiposEquipo: [{ codigo: 'balanza_plataforma_industrial', nombre: 'Plataforma', clasificacion: null }], clasificaciones: CLAS },
   };
 }
 

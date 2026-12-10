@@ -30,7 +30,7 @@ export function htmlPreInforme(c: CabeceraInforme, generadoEn: Date = new Date()
   const fecha = `${lima.slice(8, 10)}/${lima.slice(5, 7)}/${lima.slice(0, 4)} ${lima.slice(11, 16)}`;
 
   const fallas = c.fallas.length === 0 ? '<p class="gris">Sin fallas.</p>' : c.fallas.map((f, i) => `
-    <div class="caja"><b>${i + 1}. ${txt(f.clasificacionNombre ?? f.clasificacion)} · ${txt(f.componenteNombre ?? f.componente)} — Severidad ${esc(SEVERIDAD[f.severidad] ?? f.severidad ?? '—')}</b>
+    <div class="caja"><b>${i + 1}. ${txt(f.clasificacionNombre ?? f.clasificacion)} — Severidad ${esc(SEVERIDAD[f.severidad] ?? f.severidad ?? '—')}</b>
     <div>${txt(f.descripcion)}</div>${f.fotos.length > 0 ? `<div class="gris peq">Fotos de la falla: ${f.fotos.length}</div>` : ''}
     ${f.pruebas.length > 0 ? tabla(['Prueba', 'Carga L', 'Indicación I', 'Error E', 'EMP', 'Resultado'],
       f.pruebas.map((p) => [p.tipo === 'excentricidad' ? `Exc. ${posicion(p.posicion)}` : p.tipo === 'pesaje' ? 'Pesaje' : txt(String(p.tipo)), num(p.carga), num(p.indicacion), num(p.error), emp(p.emp), resultado(p.resultado)])) : ''}

@@ -178,8 +178,8 @@ export function cabeceraConPendientes(base: CabeceraInforme, pendientes: readonl
         return { tipo: x.tipo, orden: j + 1, posicion: x.posicion, carga: x.carga, indicacion: x.indicacion, error: ev.error ?? 0, emp: ev.emp, resultado: ev.resultado };
       });
       return {
-        idObservacion: i, codigo: '', clasificacion: f.clasificacion, componente: f.componente,
-        clasificacionNombre: nombre(c.opciones.clasificaciones, f.clasificacion), componenteNombre: nombre(c.opciones.componentes, f.componente),
+        idObservacion: i, codigo: '', clasificacion: f.clasificacion,
+        clasificacionNombre: nombre(c.opciones.clasificaciones, f.clasificacion),
         descripcion: f.descripcion, severidad: f.severidad, fotos: f.fotos, pruebas,
       };
     });

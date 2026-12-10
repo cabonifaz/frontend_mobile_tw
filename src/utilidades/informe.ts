@@ -51,7 +51,6 @@ export interface LecturaEditable {
 
 export interface FallaEditable {
   clasificacion: string | null;
-  componente: string | null;
   severidad: Severidad | null;
   descripcion: string;
   fotos: number[];
@@ -67,7 +66,7 @@ export function lecturasIniciales(tipo: TipoPrueba): LecturaEditable[] {
 }
 
 export function fallaVacia(): FallaEditable {
-  return { clasificacion: null, componente: null, severidad: null, descripcion: '', fotos: [], tipo: 'repetibilidad', lecturas: lecturasIniciales('repetibilidad') };
+  return { clasificacion: null, severidad: null, descripcion: '', fotos: [], tipo: 'repetibilidad', lecturas: lecturasIniciales('repetibilidad') };
 }
 
 /** Una falla guardada → lo editable (la prueba de un solo tipo: el del primer registro). */
@@ -76,7 +75,6 @@ export function fallaDesde(f: Falla): FallaEditable {
   const lecturas = f.pruebas.filter((p) => p.tipo === tipo).map((p) => ({ posicion: p.posicion, carga: String(p.carga), indicacion: String(p.indicacion) }));
   return {
     clasificacion: f.clasificacion,
-    componente: f.componente,
     severidad: (f.severidad as Severidad) ?? null,
     descripcion: f.descripcion,
     fotos: [...f.fotos],
@@ -126,7 +124,6 @@ export function notaPrueba(tipo: TipoPrueba, filas: LecturaCalculada[]): string 
 /** Mensaje de lo que falta o está mal en la falla; null si se puede guardar. REGLA de la HU-15: cada falla exige una prueba que la justifique. */
 export function errorFalla(f: FallaEditable): string | null {
   if (!f.clasificacion) return 'Elige la clasificación de la falla.';
-  if (!f.componente) return 'Elige el componente de la falla.';
   if (!f.severidad) return 'Elige la severidad de la falla (Baja, Media, Alta o Crítica).';
   const d = f.descripcion.trim();
   if (d.length < MIN_DESCRIPCION_FALLA) return `Describe la falla (mínimo ${MIN_DESCRIPCION_FALLA} caracteres).`;
@@ -146,7 +143,6 @@ export function errorFalla(f: FallaEditable): string | null {
 export function fallaACuerpo(f: FallaEditable): CuerpoFalla {
   return {
     clasificacion: f.clasificacion ?? '',
-    componente: f.componente ?? '',
     severidad: f.severidad ?? 'media',
     descripcion: f.descripcion.trim(),
     fotos: f.fotos,
@@ -158,7 +154,6 @@ export function fallaACuerpo(f: FallaEditable): CuerpoFalla {
 export function fallaGuardadaACuerpo(f: Falla): CuerpoFalla {
   return {
     clasificacion: f.clasificacion,
-    componente: f.componente,
     severidad: (f.severidad as Severidad) ?? 'media',
     descripcion: f.descripcion,
     fotos: [...f.fotos],
