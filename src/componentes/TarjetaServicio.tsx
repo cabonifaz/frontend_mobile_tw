@@ -24,6 +24,8 @@ interface Indicador {
   tono: 'verde' | 'naranja' | 'rojo';
 }
 
+const AVISO_CONFORMIDAD = 'Pendiente por la conformidad del cliente';
+
 function indicadores(s: ServicioProgramado): Indicador[] {
   const lista: Indicador[] = [
     s.clienteConfirmado
@@ -35,7 +37,7 @@ function indicadores(s: ServicioProgramado): Indicador[] {
         ? { icono: 'shield-outline', texto: 'SSOMA bloqueado', tono: 'rojo' }
         : { icono: 'alert-circle-outline', texto: 'SSOMA pendiente', tono: 'naranja' },
   ];
-  if (s.pendienteConformidad) lista.unshift({ icono: 'time-outline', texto: 'Pendiente por la conformidad del cliente', tono: 'naranja' });
+  if (s.pendienteConformidad) lista.unshift({ icono: 'time-outline', texto: AVISO_CONFORMIDAD, tono: 'naranja' });
   const alerta = s.alertaPredictiva?.trim();
   if (alerta) {
     lista.push({ icono: 'warning-outline', texto: `Alerta predictiva: ${alerta}`, tono: 'naranja' });
@@ -108,18 +110,6 @@ export function TarjetaServicio({ servicio: s, onVerDetalle }: Props) {
         </Pressable>
       )}
 
-      {s.pendienteConformidad && (
-        <Pressable
-          onPress={() => router.push({ pathname: '/constancia', params: { id: String(s.idOs) } })}
-          style={estilos.conformidad}
-          accessibilityRole="button"
-          testID={`conformidad-${s.numeroOs}`}
-        >
-          <Ionicons name="qr-code-outline" size={18} color={colores.primario} />
-          <Text style={estilos.resumenTexto}>Constancia y link de firma</Text>
-        </Pressable>
-      )}
-
       {mostrarDetalle && (
         <>
       <View style={estilos.separador} />
@@ -178,10 +168,27 @@ export function TarjetaServicio({ servicio: s, onVerDetalle }: Props) {
       <View style={estilos.indicadores}>
         {indicadores(s).map((i) => {
           const t = tonosIndicador[i.tono];
-          return (
-            <View key={i.texto} style={[estilos.indicador, { backgroundColor: t.fondo, borderColor: t.borde }]}>
+          const estilo = [estilos.indicador, { backgroundColor: t.fondo, borderColor: t.borde }];
+          const contenido = (
+            <>
               <Ionicons name={i.icono} size={14} color={t.icono} />
               <Text style={[estilos.indicadorTexto, { color: t.texto }]}>{i.texto}</Text>
+            </>
+          );
+          // El aviso de conformidad abre la constancia: con la orden ya finalizada no se llega por los objetivos
+          return i.texto === AVISO_CONFORMIDAD ? (
+            <Pressable
+              key={i.texto}
+              onPress={() => router.push({ pathname: '/constancia', params: { id: String(s.idOs) } })}
+              style={estilo}
+              accessibilityRole="button"
+              testID={`conformidad-${s.numeroOs}`}
+            >
+              {contenido}
+            </Pressable>
+          ) : (
+            <View key={i.texto} style={estilo}>
+              {contenido}
             </View>
           );
         })}
@@ -216,7 +223,6 @@ export function TarjetaServicio({ servicio: s, onVerDetalle }: Props) {
 }
 
 const estilos = StyleSheet.create({
-  conformidad: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, marginTop: 10, borderWidth: 1.5, borderColor: colores.primario, borderRadius: radios.boton },
   tarjeta: {
     backgroundColor: colores.tarjeta,
     borderRadius: radios.tarjeta,

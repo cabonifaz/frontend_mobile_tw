@@ -292,12 +292,12 @@ export function textoEnvio(c: Pick<Constancia['cabecera'], 'envioEstado' | 'envi
   }
 }
 
-export type ResultadoConstancia = 'cerrado' | 'falta' | 'lista' | 'sin_firma';
+export type ResultadoConstancia = 'cerrado' | 'falta' | 'espera_cliente' | 'lista' | 'sin_firma';
 
-/** En qué punto está la constancia: cerrada, generada con firmas pendientes, lista para generar o sin la firma del cliente. */
+/** En qué punto está la constancia: cerrada, generada (con firmas pendientes o esperando al cliente), lista para generar o sin la firma del cliente. */
 export function resultadoConstancia(c: Constancia['cabecera']): ResultadoConstancia {
   if (c.cerradaEn) return 'cerrado';
-  if (c.generadaEn) return 'falta';
+  if (c.generadaEn) return c.firmada ? 'falta' : 'espera_cliente';
   return c.firmada ? 'lista' : 'sin_firma';
 }
 
@@ -311,8 +311,11 @@ export function textoFirmaCliente(c: Pick<Constancia['cabecera'], 'modo' | 'firm
 }
 
 /** El mensaje bajo el botón "Generar constancia". */
-export function ayudaGenerar(firmada: boolean): string {
-  return firmada ? 'Al generarla, si todos firmaron, el servicio se cierra.' : '«Generar constancia» se habilita con la firma del cliente.';
+export function ayudaGenerar(firmada: boolean, enlaceEnviado = false): string {
+  if (firmada) return 'Al generarla, si todos firmaron, el servicio se cierra.';
+  return enlaceEnviado
+    ? 'El link ya está enviado: puedes generar la constancia. El servicio se cierra cuando el cliente firme.'
+    : '«Generar constancia» se habilita con la firma del cliente o al enviarle el link o QR.';
 }
 
 /** Un responsable que aún no firma, para "Falta firmar: Luis Torres · Supervisor de calidad · IT 0924-2026". */

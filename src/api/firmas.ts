@@ -131,6 +131,8 @@ export interface CabeceraConstancia {
   envioDetalle: string | null;
   puedeGenerar: boolean;
   envioActivo: boolean;
+  /** El cliente tiene un link o QR de conformidad vigente. */
+  enlaceEnviado?: boolean;
 }
 
 export interface EquipoConstancia {
@@ -264,6 +266,7 @@ const demo = {
   inicio: Date.now(),
   firmas: { [CLAVE_ROSA]: null as null | { trazos: Trazos; en: string; modo: ModoFirma }, [CLAVE_LUIS]: null as null | { trazos: Trazos; en: string; modo: ModoFirma } },
   cliente: null as null | { trazos: Trazos; nombre: string; en: string },
+  enlace: false,
   generada: false,
   cerrada: false,
 };
@@ -310,7 +313,7 @@ function constanciaDemo(): Constancia {
       contactoCorreo: 'rquispe@molinosdelsur.pe', numeroRq: '0312-2026', fecha: ahoraLima().slice(0, 10), informes: 3, completos: 3, firmados: fr.cabecera.firmados, responsables: 2, resueltos: fr.cabecera.resueltos,
       modo: c ? 'dispositivo' : null, firmante: c?.nombre ?? null, firmadoEn: c?.en ?? null, trazos: c ? { trazos: c.trazos } : null, tieneFoto: false, firmada: !!c, generadaEn: demo.generada ? ahoraLima() : null,
       cerradaEn: demo.cerrada ? ahoraLima() : null, envioEstado: demo.cerrada ? 'enviado' : 'en_espera', envioDestino: demo.cerrada ? 'rquispe@molinosdelsur.pe' : null, envioEn: demo.cerrada ? ahoraLima() : null,
-      envioDetalle: null, puedeGenerar: !!c && !demo.cerrada, envioActivo: true,
+      envioDetalle: null, puedeGenerar: (!!c || demo.enlace) && !demo.cerrada, envioActivo: true, enlaceEnviado: !c && demo.enlace,
     },
     equipos: [
       { equipo: 'Mettler Toledo · PBA430', marca: 'Mettler Toledo', modelo: 'PBA430', serie: '3141592', capacidad: '3,000 kg', d: '1 kg', e: '1 kg', ubicacion: 'Almacén de despacho', codigo: 'BAL-012', procedencia: 'N.I', certificado: 'CC-1712-2026' },
@@ -365,6 +368,7 @@ const mockFirmas = {
  */
 export async function obtenerEnlaceFirma(token: string, idOs: number, clave?: string): Promise<EnlaceFirma> {
   if (entorno.usarMock) {
+    if (!clave) demo.enlace = true;
     // PNG de 1 × 1: en la demostración no hay un servidor que dibuje el QR
     return { url: 'https://ejemplo.invalid/firma/demostracion', qrPng: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', venceEn: null, numeroOs: 'OS-000845' };
   }

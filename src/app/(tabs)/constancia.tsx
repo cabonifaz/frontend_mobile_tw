@@ -92,6 +92,9 @@ export default function PantallaConstancia() {
     setMensaje(null);
     try {
       setEnlace(await obtenerEnlaceFirma(token, idOs));
+      // Con el link enviado cambian los botones: ya no se firma en el teléfono y se puede generar
+      setActualizada(null);
+      await recargar();
     } catch (e) {
       setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo generar el enlace.' });
     } finally {
@@ -158,6 +161,15 @@ export default function PantallaConstancia() {
           <ActivityIndicator color={colores.primario} style={{ marginTop: 40 }} />
         ) : error || !k || !c ? (
           <Aviso tipo="error" mensaje={error ?? 'No se encontró el servicio.'} />
+        ) : estado === 'espera_cliente' ? (
+          <EsperaCliente
+            c={c}
+            ocupado={ocupado}
+            error={mensaje?.tipo === 'error' ? mensaje.texto : null}
+            onEnlace={() => void pedirEnlace()}
+            onFirmar={abrirFirma}
+            onFisico={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs) } })}
+          />
         ) : estado === 'falta' || estado === 'cerrado' ? (
           <Resultado k={k} cerrado={estado === 'cerrado'} idOs={idOs} ocupado={ocupado} error={mensaje?.tipo === 'error' ? mensaje.texto : null} onTerminar={() => void generar()} />
         ) : (
@@ -240,7 +252,9 @@ export default function PantallaConstancia() {
                   <Text style={estilos.faltaTitulo}>
                     <Ionicons name="time-outline" size={15} color={colores.amarilloTexto} /> Pendiente por la conformidad del cliente
                   </Text>
-                  <Text style={estilos.linea}>El servicio se cierra cuando el cliente firme: desde su enlace, en este teléfono o en formato físico.</Text>
+                  <Text style={estilos.linea}>
+                    El servicio se cierra cuando el cliente firme: {c.enlaceEnviado ? 'desde su enlace o en formato físico.' : 'desde su enlace, en este teléfono o en formato físico.'}
+                  </Text>
                 </View>
                 <Pressable onPress={() => void pedirEnlace()} disabled={ocupado} style={[estilos.boton, estilos.botonPrimario, ocupado && { opacity: 0.45 }]} accessibilityRole="button" testID="enlace-firma">
                   <Ionicons name="qr-code-outline" size={20} color={colores.blanco} />
@@ -249,10 +263,12 @@ export default function PantallaConstancia() {
               </>
             )}
 
-            <Pressable onPress={abrirFirma} style={[estilos.boton, estilos.botonPrimario]} accessibilityRole="button" testID="firma-cliente">
-              <Ionicons name="create-outline" size={20} color={colores.blanco} />
-              <Text style={estilos.botonPrimarioTexto}>{c.firmada ? 'Cambiar firma del cliente' : 'Firma cliente'}</Text>
-            </Pressable>
+            {!c.firmada && !c.enlaceEnviado && (
+              <Pressable onPress={abrirFirma} style={[estilos.boton, estilos.botonPrimario]} accessibilityRole="button" testID="firma-cliente">
+                <Ionicons name="create-outline" size={20} color={colores.blanco} />
+                <Text style={estilos.botonPrimarioTexto}>Firma cliente</Text>
+              </Pressable>
+            )}
             <Pressable
               onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs) } })}
               style={[estilos.boton, estilos.botonVerde]}
@@ -279,7 +295,7 @@ export default function PantallaConstancia() {
                 <Text style={estilos.botonBordeTexto}>Listado de informes</Text>
               </Pressable>
             </View>
-            <Text style={estilos.ayuda}>{ayudaGenerar(c.firmada)}</Text>
+            <Text style={estilos.ayuda}>{ayudaGenerar(c.firmada, c.enlaceEnviado)}</Text>
           </>
         )}
       </ScrollView>
@@ -323,6 +339,52 @@ export default function PantallaConstancia() {
         </SafeAreaView>
       </Modal>
     </SafeAreaView>
+  );
+}
+
+/** Constancia generada con el link o QR enviado: solo falta que el cliente firme. Si el link venció, vuelve la firma en el teléfono. */
+function EsperaCliente({ c, ocupado, error, onEnlace, onFirmar, onFisico }: { c: Constancia['cabecera']; ocupado: boolean; error: string | null; onEnlace: () => void; onFirmar: () => void; onFisico: () => void }) {
+  return (
+    <View testID="espera-cliente">
+      <View style={estilos.resultadoIcono}>
+        <View style={[estilos.resultadoCirculo, { backgroundColor: colores.naranja }]}>
+          <Ionicons name="time-outline" size={36} color={colores.blanco} />
+        </View>
+        <Text style={estilos.resultadoTitulo}>Constancia generada</Text>
+        <Text style={estilos.linea}>
+          {c.numeroOs}
+          {c.cliente ? ` · ${c.cliente}` : ''}
+        </Text>
+      </View>
+
+      <View style={estilos.falta} testID="pendiente-conformidad">
+        <Text style={estilos.faltaTitulo}>
+          <Ionicons name="time-outline" size={15} color={colores.amarilloTexto} /> Pendiente por la conformidad del cliente
+        </Text>
+        <Text style={estilos.linea}>El servicio se cierra cuando el cliente firme. Te llegará una notificación.</Text>
+      </View>
+
+      {!!error && <Aviso tipo="error" mensaje={error} />}
+      <Pressable onPress={onEnlace} disabled={ocupado} style={[estilos.boton, estilos.botonPrimario, ocupado && { opacity: 0.45 }]} accessibilityRole="button" testID="enlace-firma">
+        <Ionicons name="qr-code-outline" size={20} color={colores.blanco} />
+        <Text style={estilos.botonPrimarioTexto}>Link o QR para el cliente</Text>
+      </Pressable>
+      {!c.enlaceEnviado && (
+        <Pressable onPress={onFirmar} style={[estilos.boton, estilos.botonPrimario]} accessibilityRole="button" testID="firma-cliente">
+          <Ionicons name="create-outline" size={20} color={colores.blanco} />
+          <Text style={estilos.botonPrimarioTexto}>Firma cliente</Text>
+        </Pressable>
+      )}
+      <Pressable onPress={onFisico} style={[estilos.boton, estilos.botonVerde]} accessibilityRole="button" testID="formato-fisico">
+        <Ionicons name="camera-outline" size={20} color={colores.verde} />
+        <Text style={estilos.botonVerdeTexto}>
+          Formato físico <Text style={{ fontWeight: '500' }}>(opcional)</Text>
+        </Text>
+      </Pressable>
+      <Pressable onPress={() => router.replace('/servicios-programados')} style={[estilos.boton, estilos.botonBorde]} accessibilityRole="button" testID="volver-servicios">
+        <Text style={estilos.botonBordeTexto}>Volver a servicios programados</Text>
+      </Pressable>
+    </View>
   );
 }
 
