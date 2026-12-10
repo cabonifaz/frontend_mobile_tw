@@ -10,6 +10,7 @@ import { conRespaldo, type ConRespaldo } from './respaldo';
  *   GET  api/movil/jefatura/servicios/{idOs}/ruta              → SP_ObtenerRutaServicioJefaturaMovil
  *   POST api/movil/jefatura/servicios/{idOs}/estado            → SP_RegistrarSeguimientoJefaturaMovil (cambio manual de estado)
  *   POST api/movil/jefatura/servicios/{idOs}/aviso-cliente     → SP_RegistrarSeguimientoJefaturaMovil (constancia del aviso al cliente)
+ *   GET  api/movil/jefatura/servicios/{idOs}/cabeceras         → SP_ListarCabecerasJefaturaMovil (el PDF de cada equipo: api/preInforme.ts)
  * El back decide el alcance (área de la RQ para Servicio Técnico y Metrología), el estado de cada servicio y las reglas del cambio de estado: la app solo muestra.
  */
 
@@ -242,6 +243,24 @@ export async function obtenerServicioJefatura(token: string, idOs: number): Prom
   return (await solicitar<ServicioJefatura>(`${base}/servicios/${encodeURIComponent(String(idOs))}`, { token })).datos!;
 }
 
+/** Un equipo del servicio y si ya tiene cabecera de informe para descargar. */
+export interface CabeceraEquipoJefatura {
+  idOsEquipo: number;
+  numero: number;
+  nombre: string;
+  marca: string | null;
+  modelo: string | null;
+  numSerie: string | null;
+  estado: string;
+  tieneCabecera: boolean;
+  numeroInforme: string | null;
+}
+
+export async function listarCabecerasJefatura(token: string, idOs: number): Promise<CabeceraEquipoJefatura[]> {
+  if (entorno.usarMock) return mockPanel.cabeceras();
+  return (await solicitar<CabeceraEquipoJefatura[]>(`${base}/servicios/${encodeURIComponent(String(idOs))}/cabeceras`, { token })).datos ?? [];
+}
+
 /**
  * HU-18 — Un registro que el técnico tomó sin señal y la app envió después (llegada, demora, variables, ensayos, evidencia…). Las horas son de Lima ("2026-11-24T10:32:00");
  * `retrasoSeg` = lo que pasó entre que lo tomó y que llegó al servidor. `motivo`: sin_senal · servidor_no_disponible · otro.
@@ -348,6 +367,7 @@ const demoPanel: PanelCampo = {
 let estadoDemo: Record<number, string> = {};
 
 const mockPanel = {
+  cabeceras: (): CabeceraEquipoJefatura[] => [{ idOsEquipo: 1, numero: 1, nombre: 'Balanza de plataforma', marca: 'DEMO', modelo: 'D-100', numSerie: 'DEMO-001', estado: 'en_ejecucion', tieneCabecera: true, numeroInforme: null }],
   async enviosTardios(idOs: number): Promise<EnvioTardio[]> {
     await esperar(200);
     return [

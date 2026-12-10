@@ -1,0 +1,129 @@
+import type { CabeceraInforme } from '@/api/informe';
+
+/**
+ * La HOJA de la cabecera del informe armada en el teléfono (primera página de los PDF sin señal): el mismo diseño que `HojaCabeceraPdf` del servidor, según el trabajo
+ * del equipo («mantenimiento» → Informe de Mantenimiento y Ajuste; «servicio» → Informe de Servicio). Con `enBlanco` lo que se registra en planta sale vacío.
+ * Funciones puras: todo texto del servidor se escapa.
+ */
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const t = (s: string | null | undefined): string => (s && s.trim() ? esc(s.trim()) : '');
+const unir = (...p: (string | null | undefined)[]): string => p.map(t).filter(Boolean).join(' / ');
+const num = (n: number | null | undefined): string => (n === null || n === undefined ? '' : String(Math.round(n * 10000) / 10000));
+const fechaCorta = (f: string | null | undefined): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(f ?? '');
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : t(f);
+};
+
+/** Sin el dato (cabecera guardada por una versión anterior) se asume mantenimiento. */
+export const esMantenimiento = (c: CabeceraInforme): boolean => c.datos.formato !== 'servicio';
+export const tituloHoja = (c: CabeceraInforme): string => (esMantenimiento(c) ? 'INFORME DE MANTENIMIENTO Y AJUSTE' : 'INFORME DE SERVICIO');
+
+/** Casilla de motivo del Informe de Servicio (igual que el servidor). */
+export const motivoDe = (trabajo: string | null | undefined): 'correctivo' | 'instalacion' | 'asistencia' | 'otro' =>
+  trabajo === 'MANTENIMIENTO_CORR' || trabajo === 'REPARACION' ? 'correctivo' : trabajo === 'INSTALACION' ? 'instalacion' : trabajo === 'VERIFICACION' ? 'asistencia' : 'otro';
+
+const casillaEquipo = (tipo: string | null | undefined): string | null => {
+  if (!tipo) return null;
+  if (tipo === 'balanza_laboratorio' || tipo === 'balanza_precision_analitica') return 'Laboratorio';
+  if (tipo === 'balanza_comercial_sobremesa') return 'Sobremesa';
+  if (tipo === 'balanza_plataforma_industrial') return 'Plataforma';
+  return tipo === 'bascula_camionera' ? 'Camiones' : 'Otros';
+};
+
+const casilla = (texto: string, marcada: boolean): string => `<span class="ck"><b>${texto}</b><i>${marcada ? 'X' : ''}</i></span>`;
+const dato = (rotulo: string, valor: string): string => `<tr><td class="rt">${rotulo}</td><td>${valor}</td></tr>`;
+const renglones = (titulo: string, textos: string[], minimo: number): string =>
+  `<div class="rotulo">${titulo}</div><div class="reng">${Array.from({ length: Math.max(minimo, textos.length) }, (_, i) => `<div>${textos[i] ?? '&nbsp;'}</div>`).join('')}</div>`;
+
+export function encabezadoHoja(c: CabeceraInforme, marca: string, nota: string = ''): string {
+  const d = c.datos;
+  return `<div class="enc"><div class="marca"><b>Total Weight</b><span>Cuando la calidad PESA...</span></div><div class="tit">${tituloHoja(c)}</div>
+    <div class="doc"><b>${marca}</b><div>${d.generado && d.numeroInforme ? `N° ${esc(d.numeroInforme)}` : 'N° se asigna al generar'}</div>${nota ? `<div>${nota}</div>` : ''}</div></div>`;
+}
+
+function ensayos(c: CabeceraInforme, enBlanco: boolean): string {
+  const pesaje = enBlanco ? [] : c.pruebasGenerales.pesaje;
+  const exc = enBlanco ? [] : c.pruebasGenerales.excentricidad;
+  const tablasPesaje = Array.from({ length: Math.max(1, Math.ceil(pesaje.length / 5)) }, (_, n) => {
+    const tramo = pesaje.slice(n * 5, n * 5 + 5);
+    const fila = (rotulo: string, valor: (i: number) => string) => `<tr><td class="rt">${rotulo}</td>${[0, 1, 2, 3, 4].map((i) => `<td class="c">${valor(i)}</td>`).join('')}</tr>`;
+    return `<table class="g pes">${fila('c ( )', (i) => num(tramo[i]?.carga))}${fila('Antes', () => '')}${fila('Después', (i) => num(tramo[i]?.indicacion))}</table>`;
+  }).join('');
+  const tablasExc = Array.from({ length: Math.max(1, exc.length) }, (_, n) => {
+    const g = exc[n];
+    return `<table class="g"><tr><td colspan="5" class="rt">c ( ${g ? num(g.carga) : ''} )</td></tr><tr>${[1, 2, 3, 4, 5].map((i) => `<td class="c rt">${i}</td>`).join('')}</tr>
+      <tr>${[1, 2, 3, 4, 5].map((i) => `<td class="c">${num(g?.lecturas.find((l) => l.orden === i)?.indicacion)}</td>`).join('')}</tr></table>`;
+  }).join('');
+  return `<div class="dos nopart"><div style="flex:11"><div class="rotulo">ENSAYO DE PESAJE</div>${tablasPesaje}</div><div style="flex:9"><div class="rotulo">ENSAYO DE EXCENTRICIDAD</div>${tablasExc}</div></div>`;
+}
+
+export function hojaCabecera(c: CabeceraInforme, enBlanco: boolean): string {
+  const d = c.datos;
+  const mant = esMantenimiento(c);
+  const marcada = casillaEquipo(c.detalle.tipoEquipo);
+  const motivo = motivoDe(d.trabajoCodigo);
+  const taller = d.trabajoCodigo === 'TALLER';
+  const presupuestar = !enBlanco && !!c.diagnostico.precotizacion;
+  const pasos = [...c.detalle.checklist].sort((a, b) => a.orden - b.orden);
+  const fallas = enBlanco ? [] : c.fallas.map((f) => `${t(f.clasificacionNombre ?? f.clasificacion)}: ${t(f.descripcion)}`);
+  const recomendaciones = enBlanco ? [] : c.recomendaciones.map((r) => [t(r.titulo), t(r.descripcion)].filter(Boolean).join(' — '));
+
+  const motivoHtml = mant ? '' : `<div class="linea"><span class="rotulo">MOTIVO DE INTERVENCIÓN:</span>${casilla('Correctivo', motivo === 'correctivo')}${casilla('Instalación', motivo === 'instalacion')}
+    ${casilla('Asistencia Cal.', motivo === 'asistencia')}${casilla('Otro', motivo === 'otro' && !!d.trabajo)}<span class="subr">${motivo === 'otro' ? t(d.trabajo) : ''}</span></div>`;
+
+  const equipo = `<div class="dos"><div class="barra" style="flex:2">DATOS DEL EQUIPO</div>${mant ? '' : '<div class="barra" style="flex:1;text-align:left">Última intervención</div>'}</div>
+    <div class="linea">${['Laboratorio', 'Sobremesa', 'Unicelda', 'Plataforma', 'Camiones', 'Otros'].map((x) => casilla(x, marcada === x)).join('')}</div>
+    <div class="dos"><table class="g" style="flex:5">${dato('Marca', t(d.marca))}${dato('Modelo', t(d.modelo))}</table>
+      <table class="g" style="flex:5">${dato('Serie', t(d.numSerie))}${dato('Código', unir(d.codigoCliente, d.codigoTw))}</table>
+      <table class="g" style="flex:4"><tr><td class="rt">Max</td><td colspan="3">${t(d.capacidadMax)}</td></tr><tr><td class="rt">d</td><td>${t(d.d)}</td><td class="rt">e</td><td>${t(d.e)}</td></tr></table></div>
+    <table class="g">${dato('Ubic.', t(d.ubicacion))}</table>`;
+
+  const detalle = mant
+    ? `<div class="linea">${casilla('SERVICIO EN PLANTA', !taller)}${casilla('SERVICIO EN OFICINAS', taller)}</div>
+      <div class="dos"><div style="flex:1"><div class="rotulo">DETALLE DEL SERVICIO</div><table class="chk">${pasos
+        .map((p) => `<tr><td>${t(p.titulo)}</td><td class="x">${!enBlanco && p.marcado ? 'X' : ''}</td></tr>`)
+        .join('')}</table></div><div style="flex:1">${renglones('DESCRIPCIÓN COMPLEMENTARIA DEL MANTENIMIENTO', fallas, Math.max(11, pasos.length))}</div></div>
+      ${renglones('OBSERVACIONES Y/O RECOMENDACIONES', recomendaciones, 6)}`
+    : `${renglones('DETALLE DEL SERVICIO', enBlanco ? [] : [...pasos.filter((p) => p.marcado).map((p) => t(p.titulo)), ...fallas], 12)}
+      <div class="dos"><div style="flex:3">${renglones('OBSERVACIONES Y/O RECOMENDACIONES', recomendaciones, 6)}</div><div style="flex:2"><div class="rotulo">DIBUJO</div><div class="dibujo"></div></div></div>`;
+
+  const comercial = (opciones: string[], enFila: boolean) => `<div class="com"><div class="rotulo">INFORMACIÓN COMERCIAL</div>
+    <div class="${enFila ? 'linea' : 'col'}">${opciones.map((o) => casilla(o, presupuestar && o === 'PRESUPUESTAR')).join('')}</div><div class="raya"></div><div class="raya"></div></div>`;
+  const fechas = `<table class="g">${dato('Fecha del servicio', fechaCorta(d.fecha))}${dato('Hora Inicial', t(d.horaInicio))}${dato('Hora Final', t(d.horaFin))}</table>`;
+  const firmas = `<div class="dos firmas"><div><div class="firma"></div><div class="rotulo cen">Técnico responsable</div><div>Nombre: ${t(d.tecnico)}</div></div>
+    <div><div class="firma"></div><div class="rotulo cen">Cliente (Firma y Sello)</div><div>Nombre: ${t(d.responsableNombre)}</div><div>Cargo: ${t(d.responsableCargo)}</div><div>Teléfono: ${t(d.responsableTelefono)}</div></div></div>`;
+  const cierre = mant
+    ? `<div class="nopart"><div class="dos"><div style="flex:4">${fechas}</div><div style="flex:3"><div class="rotulo">¿El sticker fue pegado? (Llenado por cliente)</div><div class="linea">${casilla('Sí', false)}${casilla('No', false)}</div></div>
+        <div style="flex:5">${comercial(['CONFORME', 'REGULARIZAR', 'PRESUPUESTAR'], false)}</div></div>${firmas}</div>`
+    : `<div class="nopart"><div class="dos"><div style="flex:2">${fechas}</div><div style="flex:5">${firmas}</div></div>${comercial(['SIN COSTO', 'REGULARIZAR', 'PRESUPUESTAR'], true)}</div>`;
+
+  return `<div class="hoja">
+    <div class="cli"><table style="flex:1">${dato('Empresa :', unir(d.empresa, d.ruc ? `RUC ${d.ruc}` : null))}${dato('Dirección :', t(d.direccion))}${dato('Contacto :', unir(d.contacto, d.contactoTelefono, d.contactoCorreo))}</table>
+      <table style="width:130px">${dato('RQ', t(d.numeroRq))}${dato(t(d.tipoOrden), t(d.numeroOs))}</table></div>
+    ${motivoHtml}${equipo}${detalle}${ensayos(c, enBlanco)}
+    <div class="reco nopart"><div class="rotulo">RECOMENDACIÓN IMPORTANTE</div>Este equipo debe ser conectado a una línea de alimentación de 220 V VAC 60 Hz, estabilizada, libre de motores, circuito de alumbrado o equipo que genere ruido eléctrico. Además debe disponer de línea a tierra independiente, siendo los valores recomendados: LN=220 VAC ± 2%; LT=220 VAC ± 2%; NT=Máx. 0.5 VAC. El incumplimiento de lo anterior puede causar daños a los equipos y pérdida de garantía sobre estos.</div>
+    ${cierre}
+  </div>`;
+}
+
+/** Estilos de la hoja y de su encabezado. */
+export const ESTILOS_HOJA = `
+  .enc { display: flex; align-items: center; margin-bottom: 5px; } .marca { width: 160px; } .marca b { display: block; color: #C62828; font-size: 19px; font-style: italic; } .marca span { color: #1E4E9B; font-size: 8px; font-style: italic; }
+  .tit { flex: 1; text-align: center; color: #1E4E9B; font-size: 14px; font-weight: bold; } .doc { width: 140px; text-align: right; font-size: 9px; } .doc b { color: #C62828; font-size: 8px; }
+  .hoja { border: 1.2px solid #C62828; padding: 5px; font-size: 9.5px; color: #111827; } .hoja > * { margin-bottom: 5px; }
+  .hoja .rotulo, .hoja .rt { color: #1E4E9B; font-weight: bold; } .hoja .dos { display: flex; gap: 8px; align-items: flex-start; } .hoja .dos > * { margin-bottom: 0; }
+  .cli { display: flex; gap: 8px; border: 0.8px solid #1E4E9B; padding: 3px; } .cli table { border-collapse: collapse; } .cli td { padding: 0.5px 2px; vertical-align: top; } .cli td.rt { white-space: nowrap; width: 1%; }
+  .hoja table.g { width: 100%; border-collapse: collapse; } .hoja table.g td { border: 0.6px solid #1E4E9B; padding: 1px 3px; height: 14px; } .hoja table.g td.rt { white-space: nowrap; width: 48px; } .hoja td.c { text-align: center; }
+  .hoja .dos > table.g { width: auto; } .hoja table.pes { table-layout: fixed; } .hoja table.pes td.rt { width: 52px; }
+  .linea { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .col .ck { display: flex; margin-top: 3px; }
+  .ck { display: inline-flex; align-items: center; gap: 3px; color: #1E4E9B; } .ck i { display: inline-block; width: 13px; height: 10px; border: 0.8px solid #1E4E9B; text-align: center; font-style: normal; font-size: 8px; line-height: 10px; color: #111827; }
+  .subr { flex: 1; border-bottom: 0.5px solid #1E4E9B; min-height: 11px; }
+  .barra { border: 0.6px solid #1E4E9B; text-align: center; color: #1E4E9B; font-weight: bold; padding: 1px 3px; }
+  .reng { border: 0.6px solid #1E4E9B; } .reng div { border-bottom: 0.4px solid #1E4E9B; min-height: 13px; padding: 0 3px; }
+  table.chk { width: 100%; border-collapse: collapse; } table.chk td { color: #1E4E9B; height: 13.5px; padding: 0; } table.chk td.x { border: 0.5px solid #1E4E9B; width: 18px; text-align: center; color: #111827; font-weight: bold; }
+  .dibujo { border: 0.6px solid #1E4E9B; height: 82px; }
+  .reco { border-top: 0.8px solid #C62828; padding-top: 3px; font-size: 7.5px; color: #1E4E9B; }
+  .com { border: 0.8px solid #1E4E9B; padding: 4px; } .com .raya { border-bottom: 0.4px solid #1E4E9B; height: 12px; } .com .linea { justify-content: flex-start; gap: 28px; margin-top: 3px; }
+  .firmas { gap: 20px !important; } .firmas > div { flex: 1; } .firma { height: 30px; border-bottom: 0.8px solid #1E4E9B; } .cen { text-align: center; }
+  .nopart { page-break-inside: avoid; } .salto { page-break-before: always; }
+`;

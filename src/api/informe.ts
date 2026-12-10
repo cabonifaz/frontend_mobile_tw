@@ -63,6 +63,10 @@ export interface DatosInforme {
   responsableCargo: string | null;
   responsableTelefono: string | null;
   guardadaEn: string | null;
+  /** Diseño de la hoja del PDF según el trabajo del equipo (lo decide el servidor). */
+  formato?: 'mantenimiento' | 'servicio';
+  trabajoCodigo?: string | null;
+  trabajo?: string | null;
 }
 
 export interface PasoChecklist {

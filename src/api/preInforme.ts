@@ -114,3 +114,33 @@ export async function generarFormatoCampoLocal(cabecera: CabeceraInforme, idOs: 
     throw new Error('No se pudo armar el PDF en el teléfono. Inténtalo de nuevo.');
   }
 }
+
+// ── Seguimiento de Jefatura: la cabecera del informe de un equipo del servicio ─────────────────────────────────────────────
+//   GET api/movil/jefatura/servicios/{idOs}/equipos/{idOsEquipo}/cabecera/pdf
+// Con lo que el técnico lleva guardado (no exige la cabecera completa) y el diseño según el trabajo. Exige conexión: el alcance del jefe lo valida el servidor.
+export async function descargarCabeceraJefatura(token: string, idOs: number, idOsEquipo: number): Promise<string> {
+  if (entorno.usarMock) throw new Error('La cabecera se genera en el servidor: no está disponible en el modo demo.');
+  const f = sistemaArchivos();
+  if (!f) throw new Error('Esta versión de la app no puede guardar archivos. Instala la última.');
+  const dir = new f.Directory(f.Paths.document, CARPETA_FORMATO);
+  dir.create({ idempotent: true, intermediates: true });
+  const destino = new f.File(dir, `cabecera-jefatura-${idOs}-${idOsEquipo}.pdf`);
+  try {
+    await f.File.downloadFileAsync(
+      `${entorno.apiUrl}/api/movil/jefatura/servicios/${encodeURIComponent(String(idOs))}/equipos/${encodeURIComponent(String(idOsEquipo))}/cabecera/pdf`,
+      destino,
+      { headers: { Authorization: `Bearer ${token}` }, idempotent: true },
+    );
+  } catch {
+    throw new Error('No se pudo descargar la cabecera. Revisa tu conexión y que el técnico ya la haya guardado.');
+  }
+  if (!destino.exists || destino.size === 0) {
+    try {
+      destino.delete();
+    } catch {
+      // nada que borrar
+    }
+    throw new Error('No se pudo descargar la cabecera. Inténtalo de nuevo.');
+  }
+  return destino.uri;
+}

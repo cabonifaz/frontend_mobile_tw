@@ -450,3 +450,8 @@ La foto **Inicial** es la referencia. En `encendido`, `desmontaje`, `abierto`, `
 claramente otro equipo, la toma se rechaza con «No parece la misma balanza…». Se puede repetir o forzar sin detener el trabajo; al forzarla queda anotada en las
 observaciones del equipo (`os_equipo_observacion`). La app pide tomar la Inicial antes que esas tomas. Script: `database/_aplicar_misma_balanza.sql`.
 
+**Diseño de la cabecera según el trabajo y descarga desde Jefatura.** `SP_ObtenerCabeceraInformeMovil` devuelve `formato`: mantenimiento preventivo o calibración → «mantenimiento» (hoja *Informe de Mantenimiento y Ajuste*); cualquier otro trabajo → «servicio» (hoja *Informe de Servicio*). El trabajo sale del tipo de intervención del equipo en la OS; si no lo tiene, del concepto del servicio; si no, del tipo de servicio de la OS. La hoja es la primera página de los tres PDF (pre-informe, formato de campo y copia de Jefatura), en el servidor (`HojaCabeceraPdf`) y sin señal en el teléfono (`utilidades/hojaCabeceraHtml.ts`): al cambiar una hay que cambiar la otra.
+
+- `GET api/movil/jefatura/servicios/{idOs}/cabeceras` (`SP_ListarCabecerasJefaturaMovil`): equipos del servicio y si ya tienen cabecera.
+- `GET api/movil/jefatura/servicios/{idOs}/equipos/{idOsEquipo}/cabecera/pdf` (`SP_ObtenerCabeceraInformeJefaturaMovil`): PDF con lo que el técnico lleva guardado; no exige la cabecera completa.
+- Mismo alcance que el Seguimiento del servicio (`SP_ValidarServicioJefaturaMovil`): menú de Jefatura, servicio de hoy y del área del jefe.

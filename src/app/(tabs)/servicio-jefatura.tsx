@@ -4,7 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
-import { obtenerEnviosTardiosConRespaldo, obtenerServicioJefaturaConRespaldo } from '@/api/panelCampo';
+import { listarCabecerasJefatura, obtenerEnviosTardiosConRespaldo, obtenerServicioJefaturaConRespaldo, type CabeceraEquipoJefatura } from '@/api/panelCampo';
+import { descargarCabeceraJefatura } from '@/api/preInforme';
+import { abrirPdf } from '@/api/procedimientos';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { CambiarEstadoModal } from '@/componentes/CambiarEstadoModal';
@@ -30,16 +32,19 @@ export default function PantallaServicioJefatura() {
   const valido = Number.isInteger(idOs) && idOs > 0;
   const [modal, setModal] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
+  const [descargando, setDescargando] = useState<number | null>(null);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (token) => {
     if (!valido) throw new Error('El servicio indicado no es válido.');
-    const [r, cargos, tardios] = await Promise.all([
+    const [r, cargos, tardios, cabeceras] = await Promise.all([
       obtenerServicioJefaturaConRespaldo(token, usuario?.idUsuario ?? 0, idOs),
       obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => undefined),
       // Un fallo aquí no debe romper el detalle del servicio: simplemente no se muestra la sección
       obtenerEnviosTardiosConRespaldo(token, usuario?.idUsuario ?? 0, idOs).then((x) => x.datos).catch(() => []),
+      // Sin señal (o si falla) la lista no se muestra: descargar exige conexión
+      listarCabecerasJefatura(token, idOs).catch(() => []),
     ]);
-    return { servicio: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, tardios };
+    return { servicio: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, tardios, cabeceras };
   }, params.id ?? '');
   useRefrescoAutomatico(recargar, 30);
 
@@ -54,6 +59,19 @@ export default function PantallaServicioJefatura() {
       await Linking.openURL(url);
     } catch {
       setMensaje({ tipo: 'error', texto: 'No se pudo abrir la aplicación del teléfono.' });
+    }
+  }
+
+  async function descargar(e: CabeceraEquipoJefatura) {
+    setMensaje(null);
+    if (!e.tieneCabecera) return setMensaje({ tipo: 'info', texto: 'El técnico todavía no registra la cabecera de este equipo.' });
+    setDescargando(e.idOsEquipo);
+    try {
+      await abrirPdf(await descargarCabeceraJefatura(sesion?.token ?? '', idOs, e.idOsEquipo));
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: err instanceof Error ? err.message : 'No se pudo descargar la cabecera.' });
+    } finally {
+      setDescargando(null);
     }
   }
 
@@ -157,6 +175,33 @@ export default function PantallaServicioJefatura() {
               </View>
             )}
 
+            {(datos?.cabeceras?.length ?? 0) > 0 && (
+              <View testID="cabeceras-informe">
+                <Text style={estilos.seccion}>CABECERA DEL INFORME</Text>
+                <View style={estilos.hitos}>
+                  {datos?.cabeceras?.map((e, i) => (
+                    <View key={e.idOsEquipo} style={[estilos.equipo, i > 0 && estilos.tardioSeparado]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={estilos.hitoTitulo}>{`#${String(e.numero).padStart(2, '0')} ${e.nombre}`}</Text>
+                        <Text style={estilos.hitoDetalle}>{[e.marca, e.modelo, e.numSerie ? `N/S ${e.numSerie}` : null].filter(Boolean).join(' · ')}</Text>
+                        <Text style={estilos.hitoDetalle}>{e.numeroInforme ? `Informe N° ${e.numeroInforme}` : e.tieneCabecera ? 'En registro' : 'Sin cabecera todavía'}</Text>
+                      </View>
+                      <Pressable
+                        onPress={() => void descargar(e)}
+                        disabled={descargando !== null}
+                        style={[estilos.llamar, !e.tieneCabecera && { borderColor: colores.borde }]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Descargar la cabecera del equipo ${e.numero}`}
+                        testID={`descargar-cabecera-${e.numero}`}
+                      >
+                        {descargando === e.idOsEquipo ? <ActivityIndicator color={colores.primario} /> : <Ionicons name="download-outline" size={24} color={e.tieneCabecera ? colores.primario : colores.textoTenue} />}
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+
             {!!mensaje && (
               <View style={{ marginTop: 12 }} testID="mensaje-servicio">
                 <Aviso tipo={mensaje.tipo} mensaje={mensaje.texto} />
@@ -236,6 +281,7 @@ const estilos = StyleSheet.create({
   hitoTitulo: { fontSize: 17.5, fontWeight: '800', color: colores.titulo },
   hitoDetalle: { fontSize: 15, color: colores.textoSecundario, marginTop: 2, lineHeight: 21 },
   tardio: { paddingVertical: 2 },
+  equipo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   tardioSeparado: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colores.bordeSuave },
   nota: { fontSize: 12.5, color: colores.textoTenue, marginTop: 8, lineHeight: 18 },
   botones: { flexDirection: 'row', gap: 10, marginTop: 16 },
