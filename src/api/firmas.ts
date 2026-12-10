@@ -9,7 +9,6 @@ import { conRespaldo, type ConRespaldo } from './respaldo';
  *   GET  api/movil/servicios/{idOs}/firma-informes/resumen               → SP_ResumenFirmasOsMovil (acceso en el menú de la orden)
  *   POST api/movil/servicios/{idOs}/firma-informes/{clave}/firma         → SP_GuardarFirmaResponsableMovil (por dispositivo o "cliente ausente"; devuelve la lista)
  *   POST api/movil/servicios/{idOs}/firma-informes/{clave}/fisico        → multipart: foto del formato físico y nombre de quien firmó
- *   POST api/movil/servicios/{idOs}/constancia/enlace                    → SP_CrearEnlaceFirmaMovil (URL y QR para que el cliente firme)
  *   GET  api/movil/servicios/{idOs}/constancia                           → SP_ObtenerConstanciaMovil
  *   POST api/movil/servicios/{idOs}/constancia/firma | fisico | generar  → SP_GuardarConstanciaMovil (devuelven la constancia; "generar" cierra el servicio si todo está firmado)
  * El back decide todo (informes completos, responsables, plazo de 48 h, firmas iguales entre responsables, cierre y envío): la app solo dibuja y muestra.
@@ -158,6 +157,12 @@ export interface Constancia {
   faltan: FaltaFirma[];
 }
 
+export interface NuevaFirmaResponsable {
+  modo: 'dispositivo' | 'ausente';
+  trazos?: Trazos;
+  motivo?: string;
+}
+
 /** Enlace con el que el cliente firma desde su propio equipo; `qrPng` es el QR de la URL (PNG en base64). */
 export interface EnlaceFirma {
   url: string;
@@ -188,6 +193,26 @@ export async function obtenerResumenFirmas(token: string, idOs: number): Promise
     if (e instanceof ErrorApi && e.estadoHttp === 401) throw e;
     return null;
   }
+}
+
+export async function firmarResponsable(token: string, idOs: number, clave: string, f: NuevaFirmaResponsable): Promise<{ mensaje: string; firmas: Firmas }> {
+  if (entorno.usarMock) return mockFirmas.firmar(clave, f);
+  const r = await solicitar<Firmas>(`${ruta(idOs)}/firma-informes/${encodeURIComponent(clave)}/firma`, {
+    token,
+    metodo: 'POST',
+    cuerpo: { modo: f.modo, trazos: f.trazos ? ({ trazos: f.trazos } satisfies FirmaJson) : undefined, motivo: f.motivo },
+    timeoutMs: 60_000,
+  });
+  return { mensaje: r.mensaje, firmas: r.datos! };
+}
+
+export async function firmarResponsableFisico(token: string, idOs: number, clave: string, d: { fotoUri: string; nombre: string }): Promise<{ mensaje: string; firmas: Firmas }> {
+  if (entorno.usarMock) return mockFirmas.firmar(clave, { modo: 'dispositivo', trazos: [[[0.1, 0.5], [0.9, 0.5]]] });
+  const form = new FormData();
+  form.append('nombre', d.nombre.trim());
+  await agregarArchivo(form, 'foto', d.fotoUri, 'formato-fisico.jpg', 'image/jpeg');
+  const r = await solicitar<Firmas>(`${ruta(idOs)}/firma-informes/${encodeURIComponent(clave)}/fisico`, { token, metodo: 'POST', cuerpo: form, timeoutMs: 90_000 });
+  return { mensaje: r.mensaje, firmas: r.datos! };
 }
 
 export async function obtenerConstancia(token: string, idOs: number): Promise<Constancia> {
@@ -304,6 +329,15 @@ const mockFirmas = {
     const c = firmasDemo().cabecera;
     return { informes: c.informes, completos: c.completos, firmados: c.firmados, resueltos: c.resueltos, responsables: c.responsables, cerrado: c.cerrado };
   },
+  async firmar(clave: string, f: NuevaFirmaResponsable) {
+    await esperar(300);
+    if (f.modo === 'dispositivo' && f.trazos) {
+      const otra = Object.entries(demo.firmas).find(([k, v]) => k !== clave && v && JSON.stringify(v.trazos) === JSON.stringify(f.trazos));
+      if (otra) throw new ErrorApi('La firma no corresponde a este responsable: coincide en un 96 % con la firma de Rosa Quispe. Cada responsable debe firmar con su propia firma.', 400, 1);
+      (demo.firmas as Record<string, unknown>)[clave] = { trazos: f.trazos, en: ahoraLima(), modo: 'dispositivo' };
+    }
+    return { mensaje: 'Firma registrada.', firmas: firmasDemo() };
+  },
   async constancia() {
     await esperar(200);
     return constanciaDemo();
@@ -311,7 +345,7 @@ const mockFirmas = {
   async firmarCliente(nombre: string) {
     await esperar(300);
     demo.cliente = { trazos: trazoDemo(2), nombre, en: ahoraLima() };
-    // Una sola firma del cliente cubre los informes
+    // La firma del cliente cubre los informes que sigan sin firma
     for (const k of [CLAVE_ROSA, CLAVE_LUIS]) demo.firmas[k] ??= { trazos: demo.cliente.trazos, en: demo.cliente.en, modo: 'dispositivo' };
     return { mensaje: 'Firma del cliente registrada.', constancia: constanciaDemo() };
   },
@@ -323,7 +357,7 @@ const mockFirmas = {
   },
 };
 
-/** URL y QR para que el cliente revise los informes y firme. Devuelve el mismo enlace mientras siga vigente; deja de servir cuando el cliente firma. */
+/** URL y QR para que el cliente revise los informes y dé su conformidad. Devuelve el mismo enlace mientras siga vigente; deja de servir cuando firma. */
 export async function obtenerEnlaceFirma(token: string, idOs: number): Promise<EnlaceFirma> {
   if (entorno.usarMock) {
     // PNG de 1 × 1: en la demostración no hay un servidor que dibuje el QR

@@ -1,4 +1,4 @@
-import type { Constancia, EnvioEstado, FirmaJson, InformeFirma, Trazos } from '@/api/firmas';
+import type { Constancia, EnvioEstado, FirmaJson, InformeFirma, ResponsableFirma, Trazos } from '@/api/firmas';
 import { colores } from '@/tema/colores';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
 
@@ -183,13 +183,26 @@ export function segmentosTinta(trazo: [number, number][], ancho: number, alto: n
 
 // ── Lista de informes ────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Falta la firma: el informe está completo y aún no está firmado. */
-const porFirmar = (i: Pick<InformeFirma, 'completo' | 'firma'>) => i.completo && i.firma !== 'firmado';
+/** "47:12:05": lo que queda de la aceptación tácita. */
+export function tiempoRestante(segundos: number | null | undefined): string {
+  const s = Math.max(0, Math.floor(segundos ?? 0));
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
+}
+
+export function textoPlazo(segundos: number | null | undefined): string {
+  return segundos === 0 ? 'Aceptación tácita vencida' : `Aceptación tácita activa · plazo restante ${tiempoRestante(segundos)}`;
+}
+
+/** Se puede marcar para firmar: el informe está completo y su responsable aún no firmó. */
+export function seleccionable(i: Pick<InformeFirma, 'completo' | 'firma'>): boolean {
+  return i.completo && i.firma !== 'firmado';
+}
 
 /** "4 informes · 3 listos para firmar" (o "2 firmados · 1 pendiente" cuando ya hay firmas). */
 export function textoConteo(informes: InformeFirma[]): string {
   const firmados = informes.filter((i) => i.firma === 'firmado').length;
-  const pendientes = informes.filter(porFirmar).length;
+  const pendientes = informes.filter(seleccionable).length;
   if (firmados === 0) return `${informes.length} ${informes.length === 1 ? 'informe' : 'informes'} · ${pendientes} ${pendientes === 1 ? 'listo' : 'listos'} para firmar`;
   return `${firmados} ${firmados === 1 ? 'firmado' : 'firmados'} · ${pendientes} ${pendientes === 1 ? 'pendiente' : 'pendientes'}`;
 }
@@ -211,6 +224,34 @@ export function textoFirma(i: Pick<InformeFirma, 'firma' | 'firmadoEn'>): { text
   if (i.firma === 'firmado') return { texto: `Firmado${i.firmadoEn ? ` ${horaDe(i.firmadoEn)}` : ''}`, pendiente: false };
   if (i.firma === 'ausente') return { texto: 'Cliente ausente · PENDIENTE', pendiente: true };
   return { texto: 'PENDIENTE', pendiente: true };
+}
+
+/** Las claves de los responsables de los informes marcados, sin repetir y en el orden de la lista. */
+export function clavesDeSeleccion(informes: InformeFirma[], marcados: ReadonlySet<number>): string[] {
+  const claves: string[] = [];
+  for (const i of informes) if (marcados.has(i.idOsEquipo) && i.clave && seleccionable(i) && !claves.includes(i.clave)) claves.push(i.clave);
+  return claves;
+}
+
+/** "Seleccionar todos": marca todos los que se pueden firmar; si ya estaban todos, los desmarca. */
+export function alternarTodos(informes: InformeFirma[], marcados: ReadonlySet<number>): Set<number> {
+  const todos = informes.filter(seleccionable).map((i) => i.idOsEquipo);
+  return todos.length > 0 && todos.every((id) => marcados.has(id)) ? new Set() : new Set(todos);
+}
+
+export const textoBotonFirmar = (n: number) => `Firmar (${n})`;
+
+/** Lo que sigue al firmar a un responsable: el siguiente de la cola, o null si era el último. */
+export function siguienteResponsable(claves: string[], actual: string): string | null {
+  const i = claves.indexOf(actual);
+  return i >= 0 && i < claves.length - 1 ? claves[i + 1] : null;
+}
+
+export const textoPaso = (n: number, total: number) => `${n} de ${total}`;
+
+/** "Una sola firma para sus 2 informes." */
+export function textoUnaFirma(r: Pick<ResponsableFirma, 'nInformes'>): string {
+  return `Una sola firma para ${r.nInformes === 1 ? 'su informe' : `sus ${r.nInformes} informes`}.`;
 }
 
 /** Fecha y hora cortas: "26/10/2026 12:05". */
@@ -279,4 +320,7 @@ export function textoFalta(f: { nombre: string; cargo: string | null; informes: 
   return { titulo: f.nombre, detalle: [f.cargo, f.informes ? `IT ${f.informes.replace(/ · /g, ' · IT ')}` : null].filter(Boolean).join(' · ') };
 }
 
+export const MOTIVO_AUSENTE_MIN = 5;
+export const MOTIVO_AUSENTE_MAX = 300;
+export const motivoAusenteValido = (t: string) => t.trim().length >= MOTIVO_AUSENTE_MIN && t.trim().length <= MOTIVO_AUSENTE_MAX;
 export const nombreFirmanteValido = (t: string) => t.trim().length >= 3 && t.trim().length <= 150;

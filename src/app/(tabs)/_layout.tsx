@@ -71,6 +71,7 @@ export default function LayoutPestanas() {
     '/reloj-marcador',
     // Firma de informes y constancia de servicio (HU-17)
     '/firma-informes',
+    '/firma',
     '/constancia',
     '/constancia-formato-fisico',
   ].includes(pathname);
@@ -200,6 +201,7 @@ export default function LayoutPestanas() {
       <Tabs.Screen name="mis-tickets" options={{ title: 'Mis tickets', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="reloj-marcador" options={{ title: 'Reloj marcador', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="firma-informes" options={{ title: 'Lista de informes', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+      <Tabs.Screen name="firma" options={{ title: 'Firma del responsable', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="constancia" options={{ title: 'Constancia de servicio', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="constancia-formato-fisico" options={{ title: 'Formato físico', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="correlativos" options={{ title: 'Correlativos', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
