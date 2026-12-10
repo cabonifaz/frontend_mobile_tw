@@ -9,6 +9,9 @@ const TIPOS: readonly TipoNotificacion[] = [
   'llegada_forzada_solicitud',
   'llegada_forzada_aprobada',
   'llegada_forzada_rechazada',
+  'reemplazo_solicitud',
+  'reemplazo_aprobado',
+  'reemplazo_rechazado',
   'gasto_aprobado',
   'gasto_observado',
   'gasto_rechazado',
@@ -44,7 +47,7 @@ export function pendientesComoLista(texto: string | null | undefined): string[] 
 
 /** A qué pantalla lleva la tarjeta de una notificación. */
 export interface DestinoNotificacion {
-  pantalla: 'servicio' | 'aprobacion' | 'aprobacion_llegada' | 'llegada' | 'gastos' | 'tickets' | 'correlativos' | 'alerta';
+  pantalla: 'servicio' | 'aprobacion' | 'aprobacion_llegada' | 'aprobaciones' | 'equipos' | 'llegada' | 'gastos' | 'tickets' | 'correlativos' | 'alerta';
   /** Id de la OS (servicio y aprobación). */
   idOs?: number;
   /** Id de la notificación (alerta de campo, HU-32). */
@@ -75,6 +78,12 @@ export function destinoNotificacion(n: Pick<Notificacion, 'id' | 'tipo' | 'entid
     case 'llegada_forzada_aprobada':
     case 'llegada_forzada_rechazada':
       return idOs && !jefatura ? { pantalla: 'llegada', idOs, etiqueta: 'Ir a registrar llegada' } : null;
+    // Reemplazo de equipo: el jefe va a su bandeja; el técnico, a los equipos de la OS
+    case 'reemplazo_solicitud':
+      return jefatura ? { pantalla: 'aprobaciones', etiqueta: 'Revisar solicitud' } : null;
+    case 'reemplazo_aprobado':
+    case 'reemplazo_rechazado':
+      return idOs && !jefatura ? { pantalla: 'equipos', idOs, etiqueta: 'Ver equipos' } : null;
     case 'autorizacion_solicitud':
       return idOs ? { pantalla: 'aprobacion', idOs, etiqueta: 'Revisar solicitud' } : null;
     // HU-14: el técnico abre Mis tickets; HU-34: el Jefe de Metrología abre Correlativos (solo si lo mira como jefe)
@@ -120,8 +129,8 @@ export function conLeidas(lista: readonly Notificacion[], leidas: ReadonlySet<nu
 }
 
 /**
- * Avisos que corresponden a la pestaña Aprobaciones del jefe: lo que un técnico le pide decidir (visto bueno de salida, llegada forzada, ensayo con error crítico,
+ * Avisos que corresponden a la pestaña Aprobaciones del jefe: lo que un técnico le pide decidir (visto bueno de salida, llegada forzada, reemplazo de equipo, ensayo con error crítico,
  * evidencia forzada y equipo nuevo por aprobar). «Leer todo» en Aprobaciones marca estos avisos como leídos (las aprobaciones siguen pendientes hasta decidirlas).
  */
-const TIPOS_APROBACION: readonly string[] = ['autorizacion_solicitud', 'llegada_forzada_solicitud', 'ensayo_critico', 'evidencia_forzada', 'equipo_nuevo'];
+const TIPOS_APROBACION: readonly string[] = ['autorizacion_solicitud', 'llegada_forzada_solicitud', 'reemplazo_solicitud', 'ensayo_critico', 'evidencia_forzada', 'equipo_nuevo'];
 export const esAvisoDeAprobacion = (tipo: string): boolean => TIPOS_APROBACION.includes(tipo);

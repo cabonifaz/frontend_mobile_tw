@@ -44,6 +44,7 @@ type IconoIon =
   | 'paper-plane-outline'
   | 'ribbon-outline'
   | 'receipt-outline'
+  | 'swap-horizontal-outline'
   | 'calendar-outline'
   | 'alert-circle'
   | 'alert-circle-outline'
@@ -62,6 +63,9 @@ const iconos: Record<TipoNotificacion, { nombre: IconoIon; color: string }> = {
   llegada_forzada_solicitud: { nombre: 'hand-left-outline', color: colores.naranja },
   llegada_forzada_aprobada: { nombre: 'checkmark-circle', color: colores.verde },
   llegada_forzada_rechazada: { nombre: 'close-circle', color: colores.rojo },
+  reemplazo_solicitud: { nombre: 'swap-horizontal-outline', color: colores.naranja },
+  reemplazo_aprobado: { nombre: 'checkmark-circle', color: colores.verde },
+  reemplazo_rechazado: { nombre: 'close-circle', color: colores.rojo },
   correlativo: { nombre: 'ribbon-outline', color: colores.primario },
   correlativo_asignado: { nombre: 'ribbon-outline', color: colores.primario },
   correlativo_solicitado: { nombre: 'paper-plane-outline', color: colores.primario },
@@ -153,6 +157,8 @@ export default function PantallaNotificaciones() {
     else if (destino.pantalla === 'aprobacion' && destino.idOs) router.push({ pathname: '/aprobacion-salida', params: { id: String(destino.idOs) } });
     else if (destino.pantalla === 'aprobacion_llegada' && destino.idOs) router.push({ pathname: '/aprobacion-llegada', params: { id: String(destino.idOs) } });
     else if (destino.pantalla === 'llegada' && destino.idOs) router.push({ pathname: '/llegada', params: { id: String(destino.idOs) } });
+    else if (destino.pantalla === 'aprobaciones') router.push('/aprobaciones');
+    else if (destino.pantalla === 'equipos' && destino.idOs) router.push({ pathname: '/seleccionar-equipo', params: { id: String(destino.idOs) } });
     else if (destino.pantalla === 'gastos') router.push({ pathname: '/viaticos-gastos', params: { tab: 'solicitudes' } });
     else if (destino.pantalla === 'tickets') router.push('/mis-tickets');
     else if (destino.pantalla === 'correlativos') router.push('/correlativos');

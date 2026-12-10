@@ -24,13 +24,13 @@ import { diaMesHora } from '@/utilidades/viaticos';
 
 /**
  * HU-31 — Detalle de una evidencia forzada (HU-12), un ensayo guardado con error (HU-10) o un gasto rendido (HU-26/27) para el jefe.
- *  - Evidencia y ensayo: Aprobar o Rechazar (el motivo es obligatorio al rechazar). Gasto: Aprobar, Observar o Rechazar (motivo obligatorio al observar o rechazar; solo el Jefe de Operaciones).
+ *  - Evidencia, ensayo y reemplazo de equipo: Aprobar o Rechazar (el motivo es obligatorio al rechazar). Gasto: Aprobar, Observar o Rechazar (motivo obligatorio al observar o rechazar; solo el Jefe de Operaciones).
  *  - El técnico recibe la notificación al instante y la decisión queda en la auditoría (lo hace el back, que además valida quién puede resolver).
- * Se abre desde Aprobaciones (?tipo=evidencia|ensayo|gasto&id=…).
+ * Se abre desde Aprobaciones (?tipo=evidencia|ensayo|gasto|reemplazo&id=…).
  */
 type Accion = 'aprobar' | 'observar' | 'rechazar';
 const MAX_TEXTO = 500;
-const TITULO: Record<TipoDetalleAprobacion, string> = { evidencia: 'Evidencia forzada', ensayo: 'Ensayo con error', gasto: 'Solicitud de gasto' };
+const TITULO: Record<TipoDetalleAprobacion, string> = { evidencia: 'Evidencia forzada', ensayo: 'Ensayo con error', gasto: 'Solicitud de gasto', reemplazo: 'Reemplazo de equipo' };
 
 const soles = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `S/ ${n.toFixed(2)}`);
 
@@ -40,7 +40,7 @@ export default function PantallaAprobacionDetalle() {
   const token = sesion?.token ?? '';
   const d = useDiseno();
   const params = useLocalSearchParams<{ tipo?: string; id?: string }>();
-  const tipo = (['evidencia', 'ensayo', 'gasto'] as const).find((t) => t === params.tipo) ?? null;
+  const tipo = (['evidencia', 'ensayo', 'gasto', 'reemplazo'] as const).find((t) => t === params.tipo) ?? null;
   const id = Number(params.id);
   const valido = tipo !== null && Number.isInteger(id) && id > 0;
 
@@ -145,6 +145,8 @@ export default function PantallaAprobacionDetalle() {
                 <Dato titulo="CLIENTE" valor={c.cliente ?? '—'} />
                 {tipo === 'evidencia' && <Dato titulo="EVIDENCIA" valor={c.codigoEvidencia ?? '—'} />}
                 {tipo === 'ensayo' && <Dato titulo="EQUIPO" valor={c.equipo ?? '—'} />}
+                {tipo === 'reemplazo' && <Dato titulo="EQUIPO ACTUAL" valor={c.codigo ?? '—'} />}
+                {tipo === 'reemplazo' && <Dato titulo="EQUIPO ESCANEADO" valor={c.equipo ?? '—'} />}
                 {tipo === 'ensayo' && <Dato titulo="LECTURAS FUERA DEL EMP" valor={String(c.nCriticas ?? datos?.detalle.lecturas.length ?? 0)} />}
                 {tipo === 'gasto' && <Dato titulo="CÓDIGO" valor={c.codigo ?? '—'} />}
                 {tipo === 'gasto' && <Dato titulo="CONCEPTO" valor={c.concepto ?? '—'} />}
@@ -284,7 +286,7 @@ export default function PantallaAprobacionDetalle() {
             <TextInput
               value={texto}
               onChangeText={setTexto}
-              placeholder={accion === 'aprobar' ? 'Ej.: Conforme.' : accion === 'observar' ? 'Ej.: La foto no se lee, vuelve a tomarla.' : 'Ej.: El comprobante no corresponde al servicio.'}
+              placeholder={accion === 'aprobar' ? 'Ej.: Conforme.' : accion === 'observar' ? 'Ej.: La foto no se lee, vuelve a tomarla.' : tipo === 'reemplazo' ? 'Ej.: Ese equipo no es parte de este servicio.' : 'Ej.: El comprobante no corresponde al servicio.'}
               placeholderTextColor={colores.placeholder}
               maxLength={MAX_TEXTO}
               multiline

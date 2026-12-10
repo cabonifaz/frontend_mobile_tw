@@ -417,3 +417,18 @@ Sin endpoints nuevos: todo es del teléfono. Se apoya en lo que ya existía (`co
 
 ### HU-18 · Trabajo del equipo sin conexión (`api/colaTrabajo.ts`, `utilidades/trabajoPendiente.ts`, `hooks/useTrabajoPendiente.ts`)
 Variables ambientales (HU-09), Ensayos y Calibración (HU-10) y Cabecera del informe (HU-15) se guardan en el teléfono cuando falla la señal y se envían solos (`sincronizarTrabajo`, llamado por `api/sincronizador.ts`). Es un pendiente por documento (tipo + técnico + OS + equipo): variables y ensayos se reemplazan; la cabecera se funde por secciones (la última versión de cada sección gana). Orden de envío: variables → ensayos → cabecera. Las variables envían su `capturadoEn` (el servidor lo respeta dentro de 24 h); ensayos y cabecera quedan con la hora del envío. Los cálculos (E, EMP, conformidad, error crítico) se muestran con los de `utilidades/ensayos.ts` y el servidor los vuelve a calcular. Se guardan en `cola-trabajo-{idUsuario}.json` (carpeta de documentos); sin módulo de archivos no se guarda nada y la pantalla mantiene «exige conexión». Una regla de negocio rechazada al enviar descarta el pendiente y avisa con el equipo y la OS; sin señal se conserva. Siguen exigiendo conexión: finalizar el equipo (Hard Stop), generar el informe, fotos de fallas, registrar la llamada al encargado, pre-informe, correlativo y constancia. Sin cambios de backend.
+
+## Reemplazo de equipos con aprobación de Jefatura
+
+Escanear el QR de un equipo que ocuparía el lugar de otro **no lo cambia**: crea una solicitud y el cambio se aplica cuando Jefatura la aprueba.
+Agregar un equipo como objetivo nuevo (todos los objetivos ya iniciados) no pide aprobación.
+
+| Método y ruta | SP | Detalle |
+| --- | --- | --- |
+| `POST api/movil/servicios/{idOs}/ingresos/agregar?codigo=&verificar=&objetivo=` | `SP_AgregarEquipoExistenteOsMovil` | `requiereAprobacion = true` cuando es un reemplazo (con `verificar=false` crea la solicitud) |
+| `GET api/movil/aprobaciones` | `SP_ObtenerAprobacionesExtraMovil` | incluye `tipo = reemplazo` (`id` = id de la solicitud) |
+| `GET api/movil/aprobaciones/reemplazos/{id}` | `SP_ObtenerAprobacionDetalleMovil` | equipo actual y escaneado |
+| `PUT api/movil/aprobaciones/reemplazos/{id}` | `SP_ResolverReemplazoEquipoMovil` | `{ aprobar, comentario }`, comentario obligatorio al rechazar |
+
+Tabla `reemplazo_equipo_os` (migración 141). Script: `database/_aplicar_reemplazo_equipo_aprobacion.sql`.
+

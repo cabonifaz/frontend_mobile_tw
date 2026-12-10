@@ -21,6 +21,10 @@ export type TipoNotificacion =
   | 'llegada_forzada_solicitud'
   | 'llegada_forzada_aprobada'
   | 'llegada_forzada_rechazada'
+  /** Reemplazo de equipo: la solicitud (le llega a Jefatura) y la respuesta que recibe el técnico. */
+  | 'reemplazo_solicitud'
+  | 'reemplazo_aprobado'
+  | 'reemplazo_rechazado'
   | 'gasto_aprobado'
   | 'gasto_observado'
   | 'gasto_rechazado'

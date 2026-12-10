@@ -48,6 +48,10 @@ export interface EquipoAgregado {
   reemplazaIdOsEquipo?: number | null;
   reemplazaCodigoTw?: string | null;
   reemplazaNombre?: string | null;
+  /** Reemplazar necesita el visto bueno de Jefatura: la OS no cambia hasta que se apruebe. */
+  requiereAprobacion?: boolean;
+  /** Mensaje del servidor al agregar (p. ej. «Solicitud enviada a Jefatura…»). */
+  mensaje?: string;
 }
 
 /**
@@ -57,7 +61,7 @@ export interface EquipoAgregado {
 export async function agregarEquipoExistente(token: string, idOs: number, codigo: string, idOsEquipoObjetivo?: number): Promise<EquipoAgregado> {
   if (entorno.usarMock) throw new Error('El código no corresponde a ningún equipo registrado de este cliente. Regístralo como equipo nuevo (NEW).');
   const r = await solicitar<EquipoAgregado>(`${ruta(idOs)}/agregar?codigo=${encodeURIComponent(codigo.slice(0, 300))}${idOsEquipoObjetivo ? `&objetivo=${idOsEquipoObjetivo}` : ''}`, { token, metodo: 'POST' });
-  return r.datos!;
+  return { ...r.datos!, mensaje: r.mensaje };
 }
 
 /**

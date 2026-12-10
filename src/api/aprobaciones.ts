@@ -10,7 +10,7 @@ import type { ItemChecklist } from './servicios';
  * Hoy reúne las solicitudes de salida de los técnicos (HU-04). Las evidencias forzadas, los ensayos con error y los gastos se
  * suman cuando existan sus módulos (la lista `tipos` dice qué hay). Solo ve las de su área según la RQ.
  */
-export type TipoAprobacion = 'salida' | 'llegada' | 'evidencia' | 'ensayo' | 'gasto';
+export type TipoAprobacion = 'salida' | 'llegada' | 'evidencia' | 'ensayo' | 'gasto' | 'reemplazo';
 
 export interface Aprobacion {
   tipo: TipoAprobacion;
@@ -137,7 +137,7 @@ export async function resolverAprobacionLlegada(token: string, idOs: number, apr
 
 // ── HU-31: evidencias forzadas, ensayos con error y gastos ───────────────────────────────────────────────────────
 
-export type TipoDetalleAprobacion = 'evidencia' | 'ensayo' | 'gasto';
+export type TipoDetalleAprobacion = 'evidencia' | 'ensayo' | 'gasto' | 'reemplazo';
 
 export interface CabeceraAprobacion {
   tipo: TipoDetalleAprobacion;
@@ -180,9 +180,9 @@ export interface DetalleAprobacion {
   fotos: { orden: number; esVideo: boolean; tieneCuadro: boolean }[];
 }
 
-const RUTA_DETALLE: Record<TipoDetalleAprobacion, string> = { evidencia: 'evidencias', ensayo: 'ensayos', gasto: 'gastos' };
+const RUTA_DETALLE: Record<TipoDetalleAprobacion, string> = { evidencia: 'evidencias', ensayo: 'ensayos', gasto: 'gastos', reemplazo: 'reemplazos' };
 
-/** GET api/movil/aprobaciones/{evidencias|ensayos|gastos}/{id}. */
+/** GET api/movil/aprobaciones/{evidencias|ensayos|gastos|reemplazos}/{id}. */
 export async function obtenerDetalleAprobacion(token: string, tipo: TipoDetalleAprobacion, id: number): Promise<DetalleAprobacion> {
   if (entorno.usarMock) throw new Error('Sin datos de demostración para este tipo de aprobación.');
   const r = await solicitar<DetalleAprobacion>(`/api/movil/aprobaciones/${RUTA_DETALLE[tipo]}/${encodeURIComponent(String(id))}`, { token });
@@ -196,7 +196,7 @@ export function urlArchivoAprobacion(tipo: TipoDetalleAprobacion, id: number, n 
 }
 
 /**
- * PUT: evidencia y ensayo { aprobar, comentario } (comentario obligatorio al rechazar); gasto { accion: aprobar | observar | rechazar, comentario }
+ * PUT: evidencia, ensayo y reemplazo de equipo { aprobar, comentario } (comentario obligatorio al rechazar); gasto { accion: aprobar | observar | rechazar, comentario }
  * (obligatorio al observar o rechazar; solo el Jefe de Operaciones). Se notifica al técnico y queda en la auditoría.
  */
 export async function resolverAprobacion(

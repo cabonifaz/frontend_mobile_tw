@@ -126,8 +126,12 @@ export default function PantallaIngresoEquipo() {
           setMensaje({ tipo: 'info', texto: 'No se agregó el equipo a la OS.' });
           return;
         }
+        if (nuevo.requiereAprobacion) {
+          setMensaje({ tipo: 'info', texto: nuevo.mensaje ?? 'Solicitud enviada a Jefatura.' });
+          return;
+        }
         setRecarga((n) => n + 1);
-        setMensaje({ tipo: 'info', texto: nuevo.reemplazaCodigoTw ? `${nuevo.codigoTw} ocupó el lugar de ${nuevo.reemplazaCodigoTw} en el objetivo de esta OS.` : `${nuevo.codigoTw} no estaba en la lista: se agregó a esta OS.` });
+        setMensaje({ tipo: 'info', texto: `${nuevo.codigoTw} no estaba en la lista: se agregó a esta OS.` });
         return irAFicha(nuevo.idOsEquipo, true);
       } catch (err) {
         if (err instanceof Error && /equipo nuevo/i.test(err.message)) {

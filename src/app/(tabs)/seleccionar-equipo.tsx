@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
@@ -58,6 +58,18 @@ export default function PantallaSeleccionarEquipo() {
     return { objetivos: r.datos, cargos };
   }, `${params.id ?? ''}`);
 
+  // Al volver a la pantalla se relee la lista (Jefatura pudo aprobar un reemplazo mientras tanto)
+  const primeraVez = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (primeraVez.current) {
+        primeraVez.current = false;
+        return;
+      }
+      void recargar();
+    }, [recargar]),
+  );
+
   const pendientes = useAccionesEquipos(idUsuario, idOs);
   const vista = useMemo(() => (datos ? aplicarPendientes(datos.objetivos, pendientes) : null), [datos, pendientes]);
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
@@ -90,10 +102,14 @@ export default function PantallaSeleccionarEquipo() {
             setMensaje({ tipo: 'info', texto: 'No se agregó el equipo a la OS.' });
             return;
           }
+          if (nuevo.requiereAprobacion) {
+            setMensaje({ tipo: 'info', texto: nuevo.mensaje ?? 'Solicitud enviada a Jefatura.' });
+            return;
+          }
           await recargar();
           const agregado = await buscarEquipoPorQr(sesion.token, idOs, codigo);
           setLeido({ codigo, equipo: agregado });
-          setMensaje({ tipo: 'info', texto: nuevo.reemplazaCodigoTw ? `${nuevo.codigoTw} ocupó el lugar de ${nuevo.reemplazaCodigoTw} en el objetivo.` : `${nuevo.codigoTw} se agregó a la ${vista.resumen.numeroOs}.` });
+          setMensaje({ tipo: 'info', texto: `${nuevo.codigoTw} se agregó a la ${vista.resumen.numeroOs}.` });
           return;
         } catch (e2) {
           setNoEncontrado(/equipo nuevo/i.test(e2 instanceof Error ? e2.message : ''));

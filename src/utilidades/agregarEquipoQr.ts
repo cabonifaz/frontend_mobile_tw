@@ -5,10 +5,10 @@ import { confirmar } from '@/utilidades/dialogos';
  * Agregar a la OS un equipo escaneado que no está en su lista (HU-22 y selección de equipo, HU-07):
  *   1. el servidor valida el código SIN agregarlo (mismo cliente, activo, validado…) y devuelve los datos del equipo y el objetivo que ocuparía;
  *   2. la app los muestra y pregunta si está seguro de registrarlo en esa orden;
- *   3. solo con el «Sí» el equipo se registra: ocupa el lugar del equipo de un objetivo sin iniciar (no se crea un objetivo nuevo) o, si todos
- *      los objetivos ya se iniciaron, se agrega como objetivo nuevo.
+ *   3. solo con el «Sí» se continúa. Si ocuparía el lugar del equipo de un objetivo sin iniciar, NO se cambia todavía: se envía la solicitud a Jefatura
+ *      (`requiereAprobacion`) y el reemplazo se aplica cuando la aprueben. Si todos los objetivos ya se iniciaron, se agrega como objetivo nuevo.
  * `objetivo` es el objetivo de la pantalla (Selección de equipo); sin él el servidor usa el primero sin iniciar.
- * Devuelve el equipo agregado, o null si el técnico no confirmó. Los errores del servidor se propagan con su mensaje.
+ * Devuelve el equipo (agregado o pendiente de aprobación), o null si el técnico no confirmó. Los errores del servidor se propagan con su mensaje.
  */
 export async function agregarEquipoPorQrConfirmando(
   token: string,
@@ -29,10 +29,20 @@ export async function agregarEquipoPorQrConfirmando(
     .filter(Boolean)
     .join('\n');
   const reemplaza = previo.reemplazaCodigoTw?.trim();
-  const efecto = reemplaza
-    ? `Ocupará el lugar de ${reemplaza}${previo.reemplazaNombre?.trim() ? ` (${previo.reemplazaNombre.trim()})` : ''} en ${objetivo ? `el Objetivo ${objetivo.numero}` : 'su objetivo'}: el servicio seguirá teniendo los mismos objetivos.`
-    : `Se agregará como un objetivo nuevo de ${numeroOs || 'la orden'} (todos los objetivos ya se iniciaron).`;
-  const acepta = await confirmar('¿Usar este equipo en la OS?', `${datos}\n\n${efecto}\n\n¿Estás seguro de registrarlo en esta orden?`, 'Sí, registrarlo', false);
+  const destino = objetivo ? `el Objetivo ${objetivo.numero}` : 'su objetivo';
+  const acepta = previo.requiereAprobacion
+    ? await confirmar(
+        'El reemplazo necesita aprobación',
+        `${datos}\n\nOcuparía el lugar de ${reemplaza || 'otro equipo'}${previo.reemplazaNombre?.trim() ? ` (${previo.reemplazaNombre.trim()})` : ''} en ${destino}. Jefatura debe dar el visto bueno antes del cambio.\n\n¿Enviar la solicitud?`,
+        'Sí, pedir aprobación',
+        false,
+      )
+    : await confirmar(
+        '¿Usar este equipo en la OS?',
+        `${datos}\n\nSe agregará como un objetivo nuevo de ${numeroOs || 'la orden'} (todos los objetivos ya se iniciaron).\n\n¿Estás seguro de registrarlo en esta orden?`,
+        'Sí, registrarlo',
+        false,
+      );
   if (!acepta) return null;
   return agregarEquipoExistente(token, idOs, codigo, objetivo?.idOsEquipo);
 }

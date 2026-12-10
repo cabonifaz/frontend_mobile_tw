@@ -10,6 +10,7 @@ export const etiquetaTipo: Record<TipoAprobacion, { plural: string; kicker: stri
   evidencia: { plural: 'Evidencias', kicker: 'EVIDENCIA FORZADA' },
   ensayo: { plural: 'Ensayos', kicker: 'ENSAYO GUARDADO CON ERROR' },
   gasto: { plural: 'Gastos', kicker: 'SOLICITUD DE GASTO' },
+  reemplazo: { plural: 'Reemplazos', kicker: 'REEMPLAZO DE EQUIPO' },
 };
 
 export function filtrarAprobaciones(items: readonly Aprobacion[], filtro: FiltroAprobaciones): Aprobacion[] {
