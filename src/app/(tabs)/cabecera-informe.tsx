@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -113,6 +113,8 @@ export default function PantallaCabeceraInforme() {
   const [descargando, setDescargando] = useState(false);
   const [generando, setGenerando] = useState(false);
   const [avisoIa, setAvisoIa] = useState<string | null>(null);
+  /** La IA se dispara sola una vez; se vuelve a permitir cuando se guardan datos nuevos. */
+  const intentoIa = useRef(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string; detalle?: string } | null>(null);
   const [modal, setModal] = useState<{ indice: number | null; inicial: FallaEditable } | null>(null);
 
@@ -236,6 +238,8 @@ export default function PantallaCabeceraInforme() {
       const r = await guardarCabeceraOEncolar(token, { idUsuario: usuario?.idUsuario ?? 0, idOs, idOsEquipo, numeroOs: cab.datos.numeroOs, equipo }, cuerpo, base);
       setGuardada(r.datos);
       setEd({});
+      intentoIa.current = false;
+      setAvisoIa(null);
       setMensaje({ tipo: 'info', texto: r.mensaje });
       // Con señal se vuelve a leer del servidor (E, EMP y conformidad definitivos); sin señal queda lo guardado en el teléfono
       if (r.estado === 'enviado') {
@@ -255,7 +259,7 @@ export default function PantallaCabeceraInforme() {
   /** La IA analiza lo que está en el servidor: primero se guarda lo pendiente y, si no llega, se puede escribir a mano. */
   async function generarDiagnostico() {
     if (generando || guardando) return;
-    if (datos?.sinConexion) return setAvisoIa('Sin conexión: la IA no puede generar el diagnóstico. Escríbelo a mano o genéralo cuando tengas señal.');
+    if (datos?.sinConexion) return setAvisoIa('Sin conexión: la IA no puede elaborar el diagnóstico. Regístralo a mano.');
     if (!sucio && pendientes.length > 0) return setAvisoIa('Hay datos guardados en el teléfono sin enviar. Genéralo cuando se hayan enviado.');
     setGenerando(true);
     setAvisoIa(null);
@@ -272,6 +276,27 @@ export default function PantallaCabeceraInforme() {
       setGenerando(false);
     }
   }
+
+  // ── Diagnóstico final: lo elabora la IA sola en cuanto están los datos; el técnico solo lo registra sin señal ──
+  const faltaParaIa = !cab || !vista
+    ? null
+    : !cab.pruebasGenerales.finalizado
+      ? 'Finaliza Ensayos y Calibración: después la IA elabora el diagnóstico.'
+      : !vista.detalle.guardado || !bloquesObservacion(vista).recomendaciones || !bloquesObservacion(vista).fallas
+        ? 'Completa y guarda Detalle Serv., recomendaciones y fallas: después la IA elabora el diagnóstico.'
+        : null;
+  const pideIa =
+    !!cab && editable && !datos?.sinConexion && !cargando && !sucio && pendientes.length === 0 && !faltaParaIa &&
+    cab.detalle.guardado && (!cab.diagnostico.texto || !!cab.diagnostico.desactualizado);
+
+  useEffect(() => {
+    if (!pideIa || intentoIa.current) return;
+    const t = setTimeout(() => {
+      intentoIa.current = true;
+      void generarDiagnostico();
+    }, 0);
+    return () => clearTimeout(t);
+  });
 
   /** Pre-informe: solo con la cabecera completa y GUARDADA (el PDF lo arma el servidor con lo guardado). Antes de descargar pide confirmación. */
   function pedirPreInforme() {
@@ -576,6 +601,7 @@ export default function PantallaCabeceraInforme() {
                     const pruebas = estadoPruebasGenerales(cab.pruebasGenerales);
                     const analisis = cab.diagnostico;
                     const diagListo = b.diagnostico && (!!ed.diagManual?.trim() || (!!analisis.texto && !analisis.desactualizado));
+                    const aMano = editable && (!!avisoIa || !!datos?.sinConexion || analisis.origen === 'manual' || ed.diagManual !== undefined);
                     return (
                       <>
                         <BloqueObs
@@ -677,13 +703,13 @@ export default function PantallaCabeceraInforme() {
                           icono="medkit-outline"
                           titulo="Diagnóstico final"
                           etiqueta={diagListo ? { texto: 'COMPLETO', verde: true } : { texto: 'PENDIENTE' }}
-                          resumen={!b.diagnostico ? 'Falta la severidad general y el estado del equipo' : `${textoSeveridad(diag.severidadGeneral)} · ${textoEstadoEquipo(diag.estadoEquipo)}${diagListo ? '' : ' · falta el análisis'}`}
+                          resumen={generando ? 'La IA lo está elaborando…' : !b.diagnostico ? (aMano ? 'Falta la severidad general y el estado del equipo' : 'Lo elabora la IA') : `${textoSeveridad(diag.severidadGeneral)} · ${textoEstadoEquipo(diag.estadoEquipo)}${diagListo ? '' : ' · falta el análisis'}`}
                           testID="bloque-diagnostico"
                         >
                           <Text style={estilos.etiqueta}>Severidad general *</Text>
                           <View style={estilos.segmentos}>
                             {SEVERIDADES.map((s) => (
-                              <Pressable key={s.valor} onPress={() => editable && cambiar({ diag: { ...diag, severidadGeneral: s.valor } })} style={[estilos.segmento, diag.severidadGeneral === s.valor && (s.valor === 'alta' ? estilos.segmentoNaranja : s.valor === 'critica' ? estilos.segmentoRojo : estilos.segmentoActivo)]} accessibilityRole="button" accessibilityState={{ selected: diag.severidadGeneral === s.valor }} testID={`diag-severidad-${s.valor}`}>
+                              <Pressable key={s.valor} onPress={() => aMano && cambiar({ diag: { ...diag, severidadGeneral: s.valor } })} style={[estilos.segmento, diag.severidadGeneral === s.valor && (s.valor === 'alta' ? estilos.segmentoNaranja : s.valor === 'critica' ? estilos.segmentoRojo : estilos.segmentoActivo)]} accessibilityRole="button" accessibilityState={{ selected: diag.severidadGeneral === s.valor }} testID={`diag-severidad-${s.valor}`}>
                                 <Text style={[estilos.segmentoTexto, diag.severidadGeneral === s.valor && { color: colores.blanco }]}>{s.texto}</Text>
                               </Pressable>
                             ))}
@@ -691,22 +717,23 @@ export default function PantallaCabeceraInforme() {
                           <Text style={[estilos.etiqueta, { marginTop: 10 }]}>Estado del equipo *</Text>
                           <View style={estilos.segmentos}>
                             {ESTADOS_EQUIPO.map((s) => (
-                              <Pressable key={s.valor} onPress={() => editable && cambiar({ diag: { ...diag, estadoEquipo: s.valor } })} style={[estilos.segmento, diag.estadoEquipo === s.valor && estilos.segmentoActivo]} accessibilityRole="button" accessibilityState={{ selected: diag.estadoEquipo === s.valor }} testID={`diag-estado-${s.valor}`}>
+                              <Pressable key={s.valor} onPress={() => aMano && cambiar({ diag: { ...diag, estadoEquipo: s.valor } })} style={[estilos.segmento, diag.estadoEquipo === s.valor && estilos.segmentoActivo]} accessibilityRole="button" accessibilityState={{ selected: diag.estadoEquipo === s.valor }} testID={`diag-estado-${s.valor}`}>
                                 <Text style={[estilos.segmentoTexto, diag.estadoEquipo === s.valor && { color: colores.blanco }]} numberOfLines={2}>{s.texto}</Text>
                               </Pressable>
                             ))}
                           </View>
-                          <Interruptor titulo="Revisión de Jefatura" detalle="Notifica al Jefe de Servicio Técnico" valor={diag.revisionJefatura} onCambio={(v) => cambiar({ diag: { ...diag, revisionJefatura: v } })} editable={editable} testID="sw-jefatura" />
-                          <Interruptor titulo="Precotización" detalle="Repuestos o servicio adicional" valor={diag.precotizacion} onCambio={(v) => cambiar({ diag: { ...diag, precotizacion: v } })} editable={editable} testID="sw-precotizacion" />
-                          <Interruptor titulo="Segunda visita" detalle="Se programa nueva atención" valor={diag.segundaVisita} onCambio={(v) => cambiar({ diag: { ...diag, segundaVisita: v } })} editable={editable} testID="sw-segunda-visita" />
+                          <Interruptor titulo="Revisión de Jefatura" detalle="Notifica al Jefe de Servicio Técnico" valor={diag.revisionJefatura} onCambio={(v) => cambiar({ diag: { ...diag, revisionJefatura: v } })} editable={aMano} testID="sw-jefatura" />
+                          <Interruptor titulo="Precotización" detalle="Repuestos o servicio adicional" valor={diag.precotizacion} onCambio={(v) => cambiar({ diag: { ...diag, precotizacion: v } })} editable={aMano} testID="sw-precotizacion" />
+                          <Interruptor titulo="Segunda visita" detalle="Se programa nueva atención" valor={diag.segundaVisita} onCambio={(v) => cambiar({ diag: { ...diag, segundaVisita: v } })} editable={aMano} testID="sw-segunda-visita" />
                           <Interruptor titulo="Aplica garantía" detalle="Dentro del período de garantía" valor={diag.aplicaGarantia} onCambio={(v) => cambiar({ diag: { ...diag, aplicaGarantia: v } })} editable={editable} testID="sw-garantia" />
                           <DiagnosticoIa
                             diagnostico={analisis}
                             editable={editable}
                             generando={generando}
                             aviso={avisoIa}
+                            falta={faltaParaIa}
                             manual={ed.diagManual ?? (analisis.origen === 'manual' ? (analisis.texto ?? '') : '')}
-                            mostrarManual={editable && (!!avisoIa || !!datos?.sinConexion || analisis.origen === 'manual' || ed.diagManual !== undefined)}
+                            mostrarManual={aMano}
                             onManual={(t) => cambiar({ diagManual: t })}
                             onGenerar={() => void generarDiagnostico()}
                           />

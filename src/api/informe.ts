@@ -296,7 +296,8 @@ export async function subirFotoFalla(token: string, idOs: number, idOsEquipo: nu
 
 export async function validarCierre(token: string, idOs: number, idOsEquipo: number): Promise<CierreEquipo> {
   if (entorno.usarMock) return mockInforme.cierre();
-  return (await solicitar<CierreEquipo>(`${base(idOs, idOsEquipo)}/cierre`, { token })).datos!;
+  // El servidor puede elaborar el diagnóstico con IA antes de validar: se le da más tiempo
+  return (await solicitar<CierreEquipo>(`${base(idOs, idOsEquipo)}/cierre`, { token, timeoutMs: 90_000 })).datos!;
 }
 
 export async function generarInforme(token: string, idOs: number, idOsEquipo: number): Promise<InformeGenerado> {
@@ -434,9 +435,16 @@ const mockInforme = {
   },
   async diagnosticoIa() {
     await esperar(900);
-    if (!demo.diag.severidadGeneral || !demo.diag.estadoEquipo) throw new Error('Elige y guarda la severidad general y el estado del equipo antes de generar el diagnóstico.');
-    const conformidad = demo.diag.estadoEquipo === 'inoperativo' ? 'no_conforme' : demo.fallas.length > 0 || demo.diag.estadoEquipo === 'con_observaciones' ? 'con_observaciones' : 'conforme';
-    demo.diag = { ...demo.diag, origen: 'ia', conformidad, desactualizado: false, texto: 'Diagnóstico de demostración: se revisó el equipo y se verificaron las pruebas de pesaje y excentricidad.' };
+    const estadoEquipo = demo.fallas.length > 0 ? 'con_observaciones' : 'operativo';
+    demo.diag = {
+      ...demo.diag,
+      severidadGeneral: demo.fallas.length > 0 ? 'media' : 'baja',
+      estadoEquipo,
+      origen: 'ia',
+      conformidad: demo.fallas.length > 0 ? 'con_observaciones' : 'conforme',
+      desactualizado: false,
+      texto: 'Diagnóstico de demostración: se revisó el equipo y se verificaron las pruebas de pesaje y excentricidad.',
+    };
     return { disponible: true, mensaje: 'Diagnóstico generado con IA.' };
   },
   async foto() {

@@ -11,8 +11,8 @@ const CONFORMIDAD = {
 } as const;
 
 /**
- * Análisis de conformidad del diagnóstico final. Lo elabora la IA con todo lo registrado y no se edita: si los datos cambian, se vuelve a generar.
- * Solo si la IA no responde o no hay señal se muestra el campo para escribirlo a mano.
+ * Análisis de conformidad del diagnóstico final. Lo elabora la IA sola, con todo lo registrado, y no se edita.
+ * Solo si no hay señal (o la IA no responde) se muestra el campo para escribirlo a mano.
  */
 export function DiagnosticoIa(props: {
   diagnostico: Diagnostico;
@@ -20,6 +20,8 @@ export function DiagnosticoIa(props: {
   generando: boolean;
   /** Motivo por el que la IA no pudo (o no puede) generarlo. */
   aviso: string | null;
+  /** Qué falta registrar para que la IA pueda elaborarlo. */
+  falta: string | null;
   manual: string;
   mostrarManual: boolean;
   onManual: (texto: string) => void;
@@ -37,18 +39,26 @@ export function DiagnosticoIa(props: {
           <Text style={[estilos.resultadoTexto, { color: resultado.color }]}>{resultado.texto}</Text>
         </View>
       )}
-      {d.desactualizado && <Aviso mensaje="Los datos cambiaron después de generar este diagnóstico: vuelve a generarlo." />}
+      {d.desactualizado && !props.generando && <Aviso mensaje="Los datos cambiaron: la IA debe actualizar este diagnóstico." />}
       {!!texto && (
         <Text style={estilos.texto} selectable testID="diag-texto">
           {texto}
         </Text>
       )}
-      {!texto && d.origen !== 'manual' && <Text style={estilos.ayuda}>La IA lo redacta con las pruebas, fallas, pasos realizados y recomendaciones registradas.</Text>}
+      {props.generando ? (
+        <View style={estilos.generando} testID="diag-generando">
+          <ActivityIndicator color={colores.primario} />
+          <Text style={[estilos.ayuda, { flex: 1 }]}>La IA está elaborando el diagnóstico final…</Text>
+        </View>
+      ) : (
+        !texto && d.origen !== 'manual' && !props.aviso && <Text style={estilos.ayuda}>{props.falta ?? 'La IA lo elabora sola con las pruebas, fallas, pasos realizados y recomendaciones registradas.'}</Text>
+      )}
 
-      {props.editable && (
-        <Pressable onPress={props.onGenerar} disabled={props.generando} style={[estilos.boton, props.generando && { opacity: 0.6 }]} accessibilityRole="button" accessibilityState={{ busy: props.generando }} testID="diag-generar">
-          {props.generando ? <ActivityIndicator color={colores.blanco} /> : <Ionicons name="sparkles-outline" size={20} color={colores.blanco} />}
-          <Text style={estilos.botonTexto}>{props.generando ? 'Generando…' : texto ? 'Volver a generar con IA' : 'Generar diagnóstico con IA'}</Text>
+      {/* El botón solo aparece para reintentar o para reemplazar lo escrito sin señal */}
+      {props.editable && !props.generando && (!!props.aviso || d.origen === 'manual' || !!d.desactualizado) && (
+        <Pressable onPress={props.onGenerar} style={estilos.boton} accessibilityRole="button" testID="diag-generar">
+          <Ionicons name="sparkles-outline" size={20} color={colores.blanco} />
+          <Text style={estilos.botonTexto}>{d.origen === 'manual' ? 'Reemplazar con el de la IA' : 'Reintentar con IA'}</Text>
         </Pressable>
       )}
 
@@ -77,6 +87,7 @@ const estilos = StyleSheet.create({
   caja: { gap: 8, marginTop: 12 },
   titulo: { fontSize: 15, fontWeight: '800', color: colores.titulo },
   ayuda: { fontSize: 13, color: colores.textoSecundario },
+  generando: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   resultado: { alignSelf: 'flex-start', borderWidth: 1.5, borderRadius: radios.campo, paddingHorizontal: 10, paddingVertical: 4 },
   resultadoTexto: { fontSize: 13, fontWeight: '800' },
   texto: { fontSize: 14, lineHeight: 21, color: colores.texto },
