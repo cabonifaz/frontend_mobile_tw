@@ -42,7 +42,7 @@ export function ModalComentario({ titulo, inicial, onGuardar, onCerrar }: Props)
           <TextInput
             value={texto}
             onChangeText={(t) => setTexto(t.slice(0, MAX_COMENTARIO))}
-            placeholder="Escribe lo que quieras resaltar de esta foto"
+            placeholder="Escribe lo que quieras resaltar"
             placeholderTextColor={colores.placeholder}
             multiline
             autoFocus

@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
-import { capturarEvidencia, comentarEvidencia, forzarEvidencia, type CabeceraEvidencias, type CodigoEvidencia, type Evidencia, type Evidencias, type ResultadoEvidencia } from '@/api/evidencias';
+import { capturarEvidencia, comentarEvidencia, esCodigoAdicional, forzarEvidencia, type CabeceraEvidencias, type CodigoEvidencia, type Evidencia, type Evidencias, type ResultadoEvidencia } from '@/api/evidencias';
 import { comentarCapturaPendiente, guardarCapturaPendiente, puedeGuardarSinConexion } from '@/api/colaEvidencias';
 import { Boton } from '@/componentes/Boton';
 import { ModalComentario } from '@/componentes/ModalComentario';
@@ -14,6 +14,7 @@ import { CALIDAD_FOTO, elegirTamanoFoto } from '@/utilidades/camara';
 import { colores, radios } from '@/tema/colores';
 import {
   DURACION_MAX_SEG,
+  DURACION_MIN_ADICIONAL_SEG,
   DURACION_MIN_SEG,
   datosInforme,
   datosPlaca,
@@ -45,6 +46,7 @@ interface Props {
  *  - Foto: marco, GPS y hora sobre la imagen, "Analizando con IA…" y el resultado: VERIFICADA/APROBADA (con lo que leyó la IA) o RECHAZADA.
  *  - Microvideo de encendido (HU-13): graba de 3 a 5 s (sin audio), con el contador y la barra; al terminar toma un cuadro del display que analiza la IA
  *    ("Display detectado" / "No se detectó el display"). El GPS y la hora (UTC y local) se guardan con la captura.
+ *  - Videos adicionales: hasta 5 s, sin IA y con comentario opcional, como las fotos adicionales.
  *  - Toma rechazada: "Repetir foto" o aceptarla a la fuerza (HU-12) solo con un motivo escrito; antes se muestran las consecuencias.
  */
 export function CapturaEvidencia(props: Props) {
@@ -64,8 +66,10 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   const camara = useRef<CameraView>(null);
   const esVideo = evidencia.medio === 'video';
   const codigo = evidencia.codigo as CodigoEvidencia;
-  /** Foto adicional: extra opcional del servicio; no pasa por la IA y cada toma que se guarda es una foto distinta (no se repite ni reemplaza). */
-  const esAdicional = codigo === 'adicional';
+  /** Foto o video adicional: extra opcional del servicio; no pasa por la IA y cada toma que se guarda es distinta (no se repite ni reemplaza). */
+  const esAdicional = esCodigoAdicional(codigo);
+  const minimoSeg = esAdicional ? DURACION_MIN_ADICIONAL_SEG : DURACION_MIN_SEG;
+  const esEncendido = esVideo && !esAdicional;
 
   const [fase, setFase] = useState<Fase>('camara');
   const [modo, setModo] = useState<'picture' | 'video'>('picture');
@@ -239,7 +243,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
     setComentario(texto);
   }
 
-  const botonComentario = !esVideo && (
+  const botonComentario = !esEncendido && (
     <Pressable onPress={() => setComentando(true)} style={estilos.comentario} accessibilityRole="button" testID="comentar-foto">
       <Ionicons name={comentario ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'} size={20} color="#93C5FD" />
       <Text style={estilos.comentarioTexto} numberOfLines={2}>
@@ -279,12 +283,13 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
   const etiquetaCabecera = enCola
     ? { t: 'EN COLA · SIN SEÑAL', f: colores.azulFondo, c: colores.azulTexto }
     : !resultado
-    ? esVideo ? { t: `REQUERIDO ${DURACION_MIN_SEG}–${DURACION_MAX_SEG} s`, f: '#FEE2E2', c: colores.rojoEtiquetaTexto }
-              : null
+    ? esEncendido ? { t: `REQUERIDO ${DURACION_MIN_SEG}–${DURACION_MAX_SEG} s`, f: '#FEE2E2', c: colores.rojoEtiquetaTexto }
+      : esVideo ? { t: `MÁXIMO ${DURACION_MAX_SEG} s`, f: colores.grisFondo, c: colores.grisTexto }
+      : null
     : rechazada
       ? { t: 'RECHAZADA POR IA', f: '#FEE2E2', c: colores.rojoEtiquetaTexto }
       : resultado.estado === 'omitida'
-        ? { t: esAdicional ? 'FOTO ADICIONAL' : 'GUARDADA · SIN IA', f: colores.grisFondo, c: colores.grisTexto }
+        ? { t: esAdicional ? (esVideo ? 'VIDEO ADICIONAL' : 'FOTO ADICIONAL') : 'GUARDADA · SIN IA', f: colores.grisFondo, c: colores.grisTexto }
         : { t: codigo === 'placa' ? 'VERIFICADA POR IA' : esVideo ? `APROBADO ${Math.round(duracion)} s` : 'APROBADA', f: '#DCFCE7', c: colores.verdeEtiquetaTexto };
 
   return (
@@ -294,9 +299,9 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
           <Ionicons name="close" size={28} color={colores.blanco} />
         </Pressable>
         <View style={{ flex: 1 }}>
-          <Text style={estilos.titulo}>{esVideo ? 'Validación de encendido' : evidencia.nombre}</Text>
+          <Text style={estilos.titulo}>{esEncendido ? 'Validación de encendido' : evidencia.nombre}</Text>
           <Text style={estilos.subtitulo}>
-            {esVideo ? `Captura de microvideo · ${cabecera.nombre} #${String(cabecera.numero).padStart(2, '0')}` : evidencia.descripcion}
+            {esEncendido ? `Captura de microvideo · ${cabecera.nombre} #${String(cabecera.numero).padStart(2, '0')}` : evidencia.descripcion}
             {resultado && !esAdicional ? ` · intento ${resultado.intento}` : ''}
             {codigo === 'informe' && paginaActual > 1 ? ` · hoja ${paginaActual}` : ''}
           </Text>
@@ -364,8 +369,10 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
             {fase === 'camara' && (
               <View pointerEvents="none" style={estilos.indicacion}>
                 <Text style={estilos.indicacionTexto}>
-                  {esVideo
+                  {esEncendido
                     ? 'Enfoca el display del equipo y graba el encendido.'
+                    : esVideo
+                      ? 'Graba un video extra del servicio.'
                     : codigo === 'placa'
                       ? 'Encuadra la placa completa dentro del marco'
                       : esAdicional
@@ -377,7 +384,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
             {fase === 'analizando' && (
               <View style={estilos.analizando}>
                 <ActivityIndicator color={colores.blanco} />
-                <Text style={estilos.analizandoTexto}>{esAdicional ? 'Guardando foto…' : 'Analizando con IA…'}</Text>
+                <Text style={estilos.analizandoTexto}>{esAdicional ? (esVideo ? 'Guardando video…' : 'Guardando foto…') : 'Analizando con IA…'}</Text>
               </View>
             )}
           </View>
@@ -409,32 +416,32 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                     <View style={estilos.herramienta} />
                   </View>
                 )}
-                <Text style={estilos.ayuda}>{esVideo ? `Graba de ${DURACION_MIN_SEG} a ${DURACION_MAX_SEG} segundos` : 'Solo cámara de la app: la galería está deshabilitada'}</Text>
+                <Text style={estilos.ayuda}>{esEncendido ? `Graba de ${DURACION_MIN_SEG} a ${DURACION_MAX_SEG} segundos` : esVideo ? `Graba hasta ${DURACION_MAX_SEG} segundos (sin audio)` : 'Solo cámara de la app: la galería está deshabilitada'}</Text>
               </>
             )}
 
             {fase === 'grabando' && (
               <>
                 <View style={estilos.barra}>
-                  <View style={[estilos.barraRelleno, { width: `${Math.round(progresoGrabacion(segundos) * 100)}%` }, puedeDetener(segundos) && { backgroundColor: colores.rojo }]} />
-                  <View style={[estilos.barraMarca, { left: `${(DURACION_MIN_SEG / DURACION_MAX_SEG) * 100}%` }]} />
+                  <View style={[estilos.barraRelleno, { width: `${Math.round(progresoGrabacion(segundos) * 100)}%` }, puedeDetener(segundos, minimoSeg) && { backgroundColor: colores.rojo }]} />
+                  <View style={[estilos.barraMarca, { left: `${(minimoSeg / DURACION_MAX_SEG) * 100}%` }]} />
                 </View>
                 <View style={estilos.barraEtiquetas}>
                   <Text style={estilos.ayuda}>0 s</Text>
-                  <Text style={estilos.ayuda}>mín {DURACION_MIN_SEG} s</Text>
+                  <Text style={estilos.ayuda}>mín {minimoSeg} s</Text>
                   <Text style={estilos.ayuda}>máx {DURACION_MAX_SEG} s</Text>
                 </View>
                 <Pressable
                   onPress={() => void detener()}
-                  disabled={!puedeDetener(segundos)}
-                  style={[estilos.disparador, !puedeDetener(segundos) && { opacity: 0.4 }]}
+                  disabled={!puedeDetener(segundos, minimoSeg)}
+                  style={[estilos.disparador, !puedeDetener(segundos, minimoSeg) && { opacity: 0.4 }]}
                   accessibilityRole="button"
                   accessibilityLabel="Detener"
                   testID="detener-video"
                 >
                   <View style={estilos.detener} />
                 </Pressable>
-                <Text style={estilos.ayuda}>{puedeDetener(segundos) ? 'DETENER' : `Sigue grabando · mínimo ${DURACION_MIN_SEG} s`}</Text>
+                <Text style={estilos.ayuda}>{puedeDetener(segundos, minimoSeg) ? 'DETENER' : `Sigue grabando · mínimo ${minimoSeg} s`}</Text>
               </>
             )}
 
@@ -444,14 +451,14 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                   <Text style={estilos.cajaAzulTexto}>
                     <Text style={{ fontWeight: '800' }}>Guardada en el teléfono, sin señal. </Text>
                     {esAdicional
-                      ? 'Se enviará sola cuando haya conexión (con la hora y el GPS de esta toma). Es una foto adicional: no pasa por la IA ni cuenta en las 9 evidencias.'
+                      ? `Se enviará sola cuando haya conexión (con la hora y el GPS de esta toma). Es ${esVideo ? 'un video' : 'una foto'} adicional: no pasa por la IA ni cuenta en las 9 evidencias.`
                       : 'Se enviará sola a la IA cuando haya conexión (con la hora y el GPS de esta toma). Hasta que la IA la valide, la evidencia NO cuenta como completa.'}
                   </Text>
                 </View>
                 {botonComentario}
                 <View style={estilos.botones}>
                   <Pressable onPress={repetir} style={[estilos.boton, estilos.botonBorde]} accessibilityRole="button" testID="repetir-en-cola">
-                    <Text style={[estilos.botonTexto, { color: colores.blanco }]}>{esVideo ? 'Grabar de nuevo' : esAdicional ? 'Otra foto' : 'Tomar de nuevo'}</Text>
+                    <Text style={[estilos.botonTexto, { color: colores.blanco }]}>{esAdicional ? (esVideo ? 'Otro video' : 'Otra foto') : esVideo ? 'Grabar de nuevo' : 'Tomar de nuevo'}</Text>
                   </Pressable>
                   {codigo === 'informe' && paginaActual < 10 && (
                     <Pressable
@@ -503,7 +510,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                       {esAdicional ? (
                         <Pressable onPress={repetir} style={[estilos.boton, estilos.botonBorde]} accessibilityRole="button" testID="otra-foto-adicional">
                           <Ionicons name="add" size={20} color={colores.blanco} />
-                          <Text style={[estilos.botonTexto, { color: colores.blanco }]}>Otra foto</Text>
+                          <Text style={[estilos.botonTexto, { color: colores.blanco }]}>{esVideo ? 'Otro video' : 'Otra foto'}</Text>
                         </Pressable>
                       ) : (
                         <Pressable onPress={repetir} style={[estilos.boton, estilos.botonBorde]} accessibilityRole="button" testID="repetir">
@@ -526,7 +533,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
                       )}
                       <Pressable onPress={() => onCerrar(true)} style={[estilos.boton, { backgroundColor: colores.primario }]} accessibilityRole="button" testID="usar-captura">
                         <Ionicons name="checkmark" size={20} color={colores.blanco} />
-                        <Text style={estilos.botonTexto}>{esVideo ? 'Guardar video' : esAdicional ? 'Listo' : 'Usar foto'}</Text>
+                        <Text style={estilos.botonTexto}>{esAdicional ? 'Listo' : esVideo ? 'Guardar video' : 'Usar foto'}</Text>
                       </Pressable>
                     </View>
                   </>
@@ -605,7 +612,7 @@ function CapturaActiva({ evidencia, pagina, cabecera, token, idUsuario, onCerrar
 /** Lo que muestra el panel cuando la IA aprobó la toma, según la evidencia. */
 function Detalle(props: { codigo: CodigoEvidencia; datos: ResultadoEvidencia['datosIa']; coincide: boolean | null; numeroRq: string | null; duracion: number; omitida: boolean }) {
   const { codigo, datos } = props;
-  if (codigo === 'adicional') return <Text style={estilos.ayuda}>Foto adicional guardada. No pasa por la IA ni cuenta en las 9 evidencias.</Text>;
+  if (esCodigoAdicional(codigo)) return <Text style={estilos.ayuda}>{codigo === 'video_adicional' ? 'Video adicional guardado' : 'Foto adicional guardada'}. No pasa por la IA ni cuenta en las 9 evidencias.</Text>;
   if (props.omitida) return <Text style={estilos.ayuda}>La IA no estuvo disponible: la evidencia se guardó sin validar.</Text>;
   if (codigo === 'placa') {
     const filas = datosPlaca(datos);

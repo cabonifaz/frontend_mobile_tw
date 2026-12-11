@@ -14,9 +14,14 @@ import type { Ubicacion } from './ruta';
  * El back valida el archivo, la IA y las reglas (serie de la placa, QR del equipo, 3 a 5 s): la app solo captura y muestra.
  */
 
-export type CodigoEvidencia = 'placa' | 'inicial' | 'encendido' | 'desmontaje' | 'abierto' | 'prueba' | 'final' | 'informe' | 'qr' | 'adicional';
+export type CodigoEvidencia = 'placa' | 'inicial' | 'encendido' | 'desmontaje' | 'abierto' | 'prueba' | 'final' | 'informe' | 'qr' | 'adicional' | 'video_adicional';
 
-// Fotos adicionales: extras opcionales del servicio, SIN tope por equipo. No cuentan en las 9, no pasan por la IA y no bloquean "Guardar y volver".
+// Fotos y videos adicionales (video de hasta 5 s): extras opcionales del servicio, SIN tope por equipo. No cuentan en las 9, no pasan por la IA y no bloquean "Guardar y volver".
+
+/** ¿Es una foto o un video adicional? Se acumulan (no se reemplazan) y se pueden quitar. */
+export const esCodigoAdicional = (codigo: string): boolean => codigo === 'adicional' || codigo === 'video_adicional';
+/** ¿La toma de este código es un video MP4 (con su cuadro JPEG)? */
+export const esCodigoVideo = (codigo: string): boolean => codigo === 'encendido' || codigo === 'video_adicional';
 
 export interface FotoAdicional {
   idEvidencia: number;
@@ -24,6 +29,8 @@ export interface FotoAdicional {
   numero: number;
   capturadaEn: string | null;
   comentario?: string | null;
+  /** Solo en los videos adicionales. */
+  duracionSeg?: number | null;
 }
 export type EstadoEvidencia = 'pendiente' | 'aprobada' | 'rechazada' | 'forzada' | 'omitida';
 
@@ -113,6 +120,8 @@ export interface Evidencias {
   evidencias: Evidencia[];
   /** Fotos adicionales ya subidas (un back anterior no las envía: se trata como vacío). */
   adicionales?: FotoAdicional[];
+  /** Videos adicionales ya subidos (misma forma que las fotos; un back anterior no los envía). */
+  videos?: FotoAdicional[];
 }
 
 export interface CapturaEvidencia {
@@ -180,8 +189,8 @@ export async function capturarEvidencia(token: string, idOs: number, idOsEquipo:
   if (c.qrTexto) form.append('qrTexto', c.qrTexto);
   if (c.comentario) form.append('comentario', c.comentario);
   if (c.archivoUri) {
-    const video = c.codigo === 'encendido';
-    await agregarArchivo(form, 'archivo', c.archivoUri, video ? 'encendido.mp4' : `${c.codigo}.jpg`, video ? 'video/mp4' : 'image/jpeg');
+    const video = esCodigoVideo(c.codigo);
+    await agregarArchivo(form, 'archivo', c.archivoUri, `${c.codigo}.${video ? 'mp4' : 'jpg'}`, video ? 'video/mp4' : 'image/jpeg');
   }
   if (c.cuadroUri) await agregarArchivo(form, 'cuadro', c.cuadroUri, 'cuadro.jpg', 'image/jpeg');
   const r = await solicitar<ResultadoEvidencia>(ruta(idOs, idOsEquipo), { token, metodo: 'POST', cuerpo: form, timeoutMs: 90_000, diferido });
@@ -215,7 +224,7 @@ export async function comentarEvidencia(token: string, idOs: number, idOsEquipo:
   });
 }
 
-/** Quita una foto adicional (solo con el equipo en ejecución; las 9 evidencias del panel no se quitan). Devuelve el panel actualizado. */
+/** Quita una foto o un video adicional (solo con el equipo en ejecución; las 9 evidencias del panel no se quitan). Devuelve el panel actualizado. */
 export async function quitarFotoAdicional(token: string, idOs: number, idOsEquipo: number, idEvidencia: number): Promise<{ mensaje: string; evidencias: Evidencias | null }> {
   if (entorno.usarMock) return mockEvidencias.quitarAdicional(idOs, idOsEquipo, idEvidencia);
   const r = await solicitar<Evidencias>(`${ruta(idOs, idOsEquipo)}/adicionales/${encodeURIComponent(String(idEvidencia))}`, { token, metodo: 'DELETE' });
@@ -243,6 +252,7 @@ const CATALOGO: Omit<Evidencia, 'estado' | 'idEvidencia' | 'intento' | 'esVideo'
 const demo = new Map<string, Evidencia>();
 const intentos = new Map<string, number>();
 let adicionalesDemo: FotoAdicional[] = [];
+let videosDemo: FotoAdicional[] = [];
 let siguienteId = 1;
 
 function panelDemo(idOs: number, idOsEquipo: number): Evidencias {
@@ -264,6 +274,7 @@ function panelDemo(idOs: number, idOsEquipo: number): Evidencias {
     },
     evidencias,
     adicionales: [...adicionalesDemo],
+    videos: [...videosDemo],
   };
 }
 
@@ -273,6 +284,12 @@ const mockEvidencias = {
     return panelDemo(idOs, idOsEquipo);
   },
   async capturar(_idOs: number, _idOsEquipo: number, c: CapturaEvidencia): Promise<ResultadoEvidencia> {
+    if (c.codigo === 'video_adicional') {
+      await esperar(400);
+      const idVideo = siguienteId++;
+      videosDemo.push({ idEvidencia: idVideo, numero: (videosDemo.at(-1)?.numero ?? 0) + 1, capturadaEn: c.capturadoEn, duracionSeg: c.duracionSeg ?? null });
+      return { idEvidencia: idVideo, estado: 'omitida', motivoRechazo: null, intento: 1, coincide: null, numeroRq: 'RQ-000245', datosIa: null, mensaje: 'Video adicional guardado.' };
+    }
     if (c.codigo === 'adicional') {
       await esperar(400);
       const idAd = siguienteId++;
@@ -308,14 +325,17 @@ const mockEvidencias = {
     await esperar(250);
     const texto = comentario.trim() || null;
     adicionalesDemo = adicionalesDemo.map((a) => (a.idEvidencia === idEvidencia ? { ...a, comentario: texto } : a));
+    videosDemo = videosDemo.map((a) => (a.idEvidencia === idEvidencia ? { ...a, comentario: texto } : a));
     for (const [k, e] of demo) {
       if (e.idEvidencia === idEvidencia) demo.set(k, { ...e, comentario: texto });
     }
   },
   async quitarAdicional(idOs: number, idOsEquipo: number, idEvidencia: number) {
     await esperar(250);
+    const eraVideo = videosDemo.some((a) => a.idEvidencia === idEvidencia);
     adicionalesDemo = adicionalesDemo.filter((a) => a.idEvidencia !== idEvidencia);
-    return { mensaje: 'Foto adicional quitada.', evidencias: panelDemo(idOs, idOsEquipo) };
+    videosDemo = videosDemo.filter((a) => a.idEvidencia !== idEvidencia);
+    return { mensaje: eraVideo ? 'Video adicional quitado.' : 'Foto adicional quitada.', evidencias: panelDemo(idOs, idOsEquipo) };
   },
   async forzar(idOs: number, idOsEquipo: number, idEvidencia: number, motivo: string) {
     await esperar(300);

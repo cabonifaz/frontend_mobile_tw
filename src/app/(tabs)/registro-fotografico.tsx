@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,13 +16,14 @@ import { CapturaEvidencia } from '@/componentes/CapturaEvidencia';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { ModalComentario } from '@/componentes/ModalComentario';
 import { ModalQrRechazado } from '@/componentes/ModalQrRechazado';
+import { ReproductorVideo } from '@/componentes/ReproductorVideo';
 import { useBajasAdicionales, useCapturasPendientes } from '@/hooks/useCapturasPendientes';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
-import { ETIQUETA_EN_COLA, EVIDENCIA_ADICIONAL, estaCompleta, etiquetaEvidencia, siguientePagina, textoAdicionales, textoAvance, textoDuracion, textoEnCola, textoFaltan, textoForzadas, textoRetraso, tituloServicio, faltaInicial } from '@/utilidades/evidencias';
+import { ETIQUETA_EN_COLA, EVIDENCIA_ADICIONAL, VIDEO_ADICIONAL, estaCompleta, etiquetaEvidencia, siguientePagina, textoAdicionales, textoAvance, textoDuracion, textoEnCola, textoFaltan, textoForzadas, textoRetraso, tituloServicio, faltaInicial } from '@/utilidades/evidencias';
 
 /**
  * HU-11 — Registro fotográfico y validación IA (con HU-12 evidencia forzada y HU-13 microvideo de encendido).
@@ -30,6 +31,7 @@ import { ETIQUETA_EN_COLA, EVIDENCIA_ADICIONAL, estaCompleta, etiquetaEvidencia,
  *  - HU-12: una toma rechazada se puede aceptar a la fuerza con un motivo escrito: queda FORZADA y, con "Ver detalles", se ve el motivo, el rechazo de la IA,
  *    quién la aceptó, cuándo y los intentos previos.
  *  - HU-13: "Encendido" es un microvideo de 3 a 5 s; el QR se lee con la cámara (que además guarda la foto de la etiqueta), debe ser el del equipo y si no coincide se puede forzar; el informe a mano admite varias hojas.
+ *  - Fotos y videos adicionales (video de hasta 5 s): opcionales, sin IA, con comentario; no cuentan en las 9.
  *  - "Guardar y volver" se habilita con las 9 completas. Capturar sube el archivo y espera a la IA; sin señal la toma queda EN COLA en el teléfono
  *    (`colaEvidencias`), se envía sola al volver la conexión y NO cuenta como completa hasta que la IA la valide.
  */
@@ -52,6 +54,8 @@ export default function PantallaRegistroFotografico() {
   /** Foto cuyo comentario se está escribiendo: ya subida (idEvidencia) o aún en el teléfono (idLocal). */
   const [comentando, setComentando] = useState<Comentable | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
+  /** Video adicional que se está reproduciendo. */
+  const [viendo, setViendo] = useState<FotoAdicional | null>(null);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (token) => {
     if (!valido) throw new ErrorApi('Servicio o equipo no válido.', 400, 1);
@@ -135,17 +139,19 @@ export default function PantallaRegistroFotografico() {
     Alert.alert(e.nombre, 'Esta evidencia ya está registrada. ¿Qué quieres hacer?', opciones);
   }
 
-  /** Fotos adicionales: extras opcionales, sin IA; no cuentan en las 9 ni en "Guardar y volver". */
-  function agregarAdicional() {
+  /** Fotos y videos adicionales: extras opcionales, sin IA; no cuentan en las 9 ni en "Guardar y volver". */
+  function agregarAdicional(tipo: 'foto' | 'video') {
     setMensaje(null);
     if (!c?.puedeRegistrar) {
-      return setMensaje({ tipo: 'info', texto: 'Para agregar fotos el equipo debe estar en ejecución. Reanúdalo o inícialo desde los objetivos.' });
+      return setMensaje({ tipo: 'info', texto: `Para agregar ${tipo}s el equipo debe estar en ejecución. Reanúdalo o inícialo desde los objetivos.` });
     }
-    setCaptura({ evidencia: EVIDENCIA_ADICIONAL, pagina: 1 });
+    setCaptura({ evidencia: tipo === 'video' ? VIDEO_ADICIONAL : EVIDENCIA_ADICIONAL, pagina: 1 });
   }
 
-  function quitarAdicional(f: FotoAdicional) {
-    Alert.alert(`Quitar la foto adicional ${f.numero}`, 'La foto dejará de formar parte del servicio. ¿Quieres quitarla?', [
+  function quitarAdicional(f: FotoAdicional, tipo: 'foto' | 'video') {
+    const nombre = tipo === 'video' ? `Video adicional ${f.numero}` : `Foto adicional ${f.numero}`;
+    const quitado = tipo === 'video' ? 'quitado' : 'quitada';
+    Alert.alert(`Quitar ${nombre.toLowerCase()}`, `Dejará de formar parte del servicio. ¿Quieres ${tipo === 'video' ? 'quitarlo' : 'quitarla'}?`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Quitar',
@@ -156,7 +162,7 @@ export default function PantallaRegistroFotografico() {
             setMensaje(null);
             const dejarPedida = async () => {
               await programarBajaAdicional({ idUsuario: sesion.usuario.idUsuario, idOs: c.idOs, idOsEquipo: c.idOsEquipo, idEvidencia: f.idEvidencia });
-              setMensaje({ tipo: 'info', texto: `Foto adicional ${f.numero} quitada en el teléfono. Se quita del servicio al volver la señal.` });
+              setMensaje({ tipo: 'info', texto: `${nombre} ${quitado} en el teléfono. Se quita del servicio al volver la señal.` });
             };
             try {
               // Sin señal (se ve lo último guardado) no se intenta: la baja queda pedida y se envía sola
@@ -166,7 +172,7 @@ export default function PantallaRegistroFotografico() {
               setPanel(null);
             } catch (e) {
               if (e instanceof ErrorApi && e.estadoHttp === 0 && puedeProgramarBaja()) return await dejarPedida();
-              setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo quitar la foto.' });
+              setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : `No se pudo quitar ${tipo === 'video' ? 'el video' : 'la foto'}.` });
             }
           })();
         },
@@ -388,18 +394,23 @@ export default function PantallaRegistroFotografico() {
               ))}
             </View>
 
-            <SeccionAdicionales
-              fotos={(actual.adicionales ?? []).filter((a) => !bajas.includes(a.idEvidencia))}
-              cola={pendientes.filter((p) => p.codigo === 'adicional')}
-              onDescartarCola={(p) => void descartarCapturaPendiente(p.idLocal)}
-              idOs={c.idOs}
-              idOsEquipo={c.idOsEquipo}
-              token={token}
-              onAgregar={agregarAdicional}
-              onQuitar={quitarAdicional}
-              puedeComentar={c.puedeRegistrar}
-              onComentar={setComentando}
-            />
+            {(['foto', 'video'] as const).map((tipo) => (
+              <SeccionAdicionales
+                key={tipo}
+                tipo={tipo}
+                fotos={((tipo === 'video' ? actual.videos : actual.adicionales) ?? []).filter((a) => !bajas.includes(a.idEvidencia))}
+                cola={pendientes.filter((p) => p.codigo === (tipo === 'video' ? 'video_adicional' : 'adicional'))}
+                onDescartarCola={(p) => void descartarCapturaPendiente(p.idLocal)}
+                idOs={c.idOs}
+                idOsEquipo={c.idOsEquipo}
+                token={token}
+                onAgregar={() => agregarAdicional(tipo)}
+                onQuitar={(f) => quitarAdicional(f, tipo)}
+                onVer={setViendo}
+                puedeComentar={c.puedeRegistrar}
+                onComentar={setComentando}
+              />
+            ))}
 
             <Pressable
               onPress={() => router.back()}
@@ -450,6 +461,22 @@ export default function PantallaRegistroFotografico() {
           onForzar={forzarQr}
           onCerrar={() => setQrRechazado(null)}
         />
+      )}
+      {c && viendo && (
+        <Modal visible transparent animationType="fade" onRequestClose={() => setViendo(null)}>
+          <View style={estilos.velo}>
+            <View style={estilos.visor} testID="visor-video-adicional">
+              <View style={estilos.adicionalesCabecera}>
+                <Text style={[estilos.nombre, { marginTop: 0, flex: 1 }]}>Video adicional {viendo.numero}</Text>
+                <Pressable onPress={() => setViendo(null)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cerrar el video">
+                  <Ionicons name="close" size={26} color={colores.titulo} />
+                </Pressable>
+              </View>
+              <ReproductorVideo key={viendo.idEvidencia} uri={urlArchivoEvidencia(c.idOs, c.idOsEquipo, viendo.idEvidencia)} token={token} alto={360} />
+              {!!viendo.comentario && <Text style={estilos.descripcion}>{viendo.comentario}</Text>}
+            </View>
+          </View>
+        </Modal>
       )}
       {comentando && (
         <ModalComentario
@@ -602,8 +629,11 @@ function TarjetaEvidencia(props: {
   );
 }
 
-/** «Fotos adicionales»: extras opcionales del servicio (sin tope). No pasan por la IA, no cuentan en "N de 9 completas" y no bloquean "Guardar y volver". */
+/** «Fotos adicionales» y «Videos adicionales»: extras opcionales del servicio (sin tope). No pasan por la IA, no cuentan en "N de 9 completas" y no bloquean "Guardar y volver". */
 function SeccionAdicionales(props: {
+  tipo: 'foto' | 'video';
+  /** Reproduce un video adicional ya subido. */
+  onVer: (f: FotoAdicional) => void;
   fotos: FotoAdicional[];
   /** Fotos adicionales guardadas en el teléfono esperando señal (se pueden descartar). */
   cola: CapturaPendiente[];
@@ -617,33 +647,41 @@ function SeccionAdicionales(props: {
   onComentar: (c: Comentable) => void;
 }) {
   const enCola = props.cola.length;
-  // Las fotos en cola siguen la numeración de las ya subidas
+  const video = props.tipo === 'video';
+  const nombre = video ? 'Video adicional' : 'Foto adicional';
+  const sufijo = video ? 'video-adicional' : 'adicional';
+  // Los que están en cola siguen la numeración de los ya subidos
   const ultimo = props.fotos.at(-1)?.numero ?? 0;
   const comentables: (Comentable & { numero: number })[] = [
-    ...props.fotos.map((f) => ({ numero: f.numero, titulo: `Foto adicional ${f.numero}`, texto: f.comentario ?? '', idEvidencia: f.idEvidencia })),
-    ...props.cola.map((p, i) => ({ numero: ultimo + i + 1, titulo: `Foto adicional ${ultimo + i + 1} (en cola)`, texto: p.comentario ?? '', idLocal: p.idLocal })),
+    ...props.fotos.map((f) => ({ numero: f.numero, titulo: `${nombre} ${f.numero}`, texto: f.comentario ?? '', idEvidencia: f.idEvidencia })),
+    ...props.cola.map((p, i) => ({ numero: ultimo + i + 1, titulo: `${nombre} ${ultimo + i + 1} (en cola)`, texto: p.comentario ?? '', idLocal: p.idLocal })),
   ];
   return (
-    <View style={estilos.adicionales} testID="fotos-adicionales">
+    <View style={estilos.adicionales} testID={video ? 'videos-adicionales' : 'fotos-adicionales'}>
       <View style={estilos.adicionalesCabecera}>
-        <Text style={[estilos.nombre, { marginTop: 0, flex: 1 }]}>Fotos adicionales</Text>
+        <Text style={[estilos.nombre, { marginTop: 0, flex: 1 }]}>{video ? 'Videos adicionales' : 'Fotos adicionales'}</Text>
         <View style={[estilos.pill, { backgroundColor: colores.grisFondo }]}>
           <Text style={[estilos.pillTexto, { color: colores.grisTexto }]}>OPCIONAL</Text>
         </View>
       </View>
-      <Text style={estilos.descripcion}>Fotos extra del servicio. No cuentan en las 9 evidencias ni las revisa la IA.</Text>
-      <Text style={estilos.adicionalesContador}>{textoAdicionales(props.fotos.length, enCola)}</Text>
+      <Text style={estilos.descripcion}>{video ? 'Videos de hasta 5 segundos.' : 'Fotos extra del servicio.'} No cuentan en las 9 evidencias ni {video ? 'los' : 'las'} revisa la IA.</Text>
+      <Text style={estilos.adicionalesContador}>{textoAdicionales(props.fotos.length, enCola, props.tipo)}</Text>
 
       {(props.fotos.length > 0 || enCola > 0) && (
         <View style={estilos.adicionalesRejilla}>
           {props.fotos.map((f) => (
-            <View key={f.idEvidencia} style={estilos.adicionalMiniatura} testID={`adicional-${f.numero}`}>
+            <View key={f.idEvidencia} style={estilos.adicionalMiniatura} testID={`${sufijo}-${f.numero}`}>
               <Image
-                source={{ uri: urlArchivoEvidencia(props.idOs, props.idOsEquipo, f.idEvidencia), headers: { Authorization: `Bearer ${props.token}` } }}
+                source={{ uri: urlArchivoEvidencia(props.idOs, props.idOsEquipo, f.idEvidencia, video), headers: { Authorization: `Bearer ${props.token}` } }}
                 style={StyleSheet.absoluteFill}
                 resizeMode="cover"
-                accessibilityLabel={`Foto adicional ${f.numero}`}
+                accessibilityLabel={`${nombre} ${f.numero}`}
               />
+              {video && (
+                <Pressable onPress={() => props.onVer(f)} style={estilos.reproducir} accessibilityRole="button" accessibilityLabel={`Ver ${nombre.toLowerCase()} ${f.numero}`}>
+                  <Ionicons name="play-circle" size={36} color="rgba(255,255,255,0.92)" />
+                </Pressable>
+              )}
               <View style={estilos.adicionalNumero}>
                 <Text style={estilos.insigniaTexto}>{f.numero}</Text>
               </View>
@@ -652,8 +690,8 @@ function SeccionAdicionales(props: {
                 hitSlop={8}
                 style={estilos.adicionalQuitar}
                 accessibilityRole="button"
-                accessibilityLabel={`Quitar la foto adicional ${f.numero}`}
-                testID={`quitar-adicional-${f.numero}`}
+                accessibilityLabel={`Quitar ${nombre.toLowerCase()} ${f.numero}`}
+                testID={`quitar-${sufijo}-${f.numero}`}
               >
                 <Ionicons name="close" size={16} color={colores.blanco} />
               </Pressable>
@@ -668,7 +706,7 @@ function SeccionAdicionales(props: {
                 hitSlop={8}
                 style={estilos.adicionalQuitar}
                 accessibilityRole="button"
-                accessibilityLabel="Descartar la foto adicional en cola"
+                accessibilityLabel={`Descartar ${nombre.toLowerCase()} en cola`}
               >
                 <Ionicons name="close" size={16} color={colores.blanco} />
               </Pressable>
@@ -686,8 +724,8 @@ function SeccionAdicionales(props: {
             disabled={!props.puedeComentar}
             style={estilos.comentario}
             accessibilityRole="button"
-            accessibilityLabel={`Comentario de la foto adicional ${x.numero}`}
-            testID={`comentario-adicional-${x.numero}`}
+            accessibilityLabel={`Comentario de ${nombre.toLowerCase()} ${x.numero}`}
+            testID={`comentario-${sufijo}-${x.numero}`}
           >
             <Ionicons name="chatbubble-ellipses-outline" size={18} color={colores.primario} />
             <Text style={estilos.comentarioTexto}>
@@ -701,10 +739,10 @@ function SeccionAdicionales(props: {
         onPress={props.onAgregar}
         style={estilos.adicionalBoton}
         accessibilityRole="button"
-        testID="agregar-adicional"
+        testID={`agregar-${sufijo}`}
       >
-        <Ionicons name="camera-outline" size={22} color={colores.primario} />
-        <Text style={estilos.adicionalBotonTexto}>Agregar foto adicional</Text>
+        <Ionicons name={video ? 'videocam-outline' : 'camera-outline'} size={22} color={colores.primario} />
+        <Text style={estilos.adicionalBotonTexto}>Agregar {nombre.toLowerCase()}</Text>
       </Pressable>
     </View>
   );
@@ -772,6 +810,9 @@ const estilos = StyleSheet.create({
   adicionalQuitar: { position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
   adicionalBoton: { marginTop: 12, minHeight: 50, borderRadius: radios.boton, borderWidth: 1.5, borderColor: colores.primario, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   adicionalBotonTexto: { color: colores.primario, fontSize: 16.5, fontWeight: '700' },
+  reproducir: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  velo: { flex: 1, backgroundColor: 'rgba(2,6,23,0.75)', justifyContent: 'center', padding: 18 },
+  visor: { backgroundColor: colores.blanco, borderRadius: 18, padding: 14, gap: 10 },
   enviarAhora: { minHeight: 46, borderRadius: radios.boton, backgroundColor: colores.primario, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
   enviarAhoraTexto: { color: colores.blanco, fontSize: 16.5, fontWeight: '700' },
   nuevaEnCola: { color: colores.azulTexto, fontSize: 13, fontWeight: '700', marginTop: 4 },

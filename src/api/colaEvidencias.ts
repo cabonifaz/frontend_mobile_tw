@@ -5,7 +5,7 @@ import { INTENTOS_MAXIMOS, clasificarFallo } from '@/utilidades/demoras';
 import { sistemaArchivos } from './archivosLocales';
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
-import { capturarEvidencia, quitarFotoAdicional, type CodigoEvidencia } from './evidencias';
+import { capturarEvidencia, esCodigoAdicional, esCodigoVideo, quitarFotoAdicional, type CodigoEvidencia } from './evidencias';
 import type { Ubicacion } from './ruta';
 
 /**
@@ -19,7 +19,7 @@ import type { Ubicacion } from './ruta';
  *    un motivo escrito (HU-12). El servidor conserva la hora original de la toma si es de las últimas 24 h.
  *  - Los archivos se copian a la carpeta de documentos de la app (la caché la puede borrar el sistema); los datos van al almacenamiento seguro
  *    (una clave por captura más un índice, porque cada valor tiene un tamaño máximo).
- *  - Una sola captura por evidencia y hoja: volver a tomarla reemplaza a la que estaba en cola (salvo las fotos adicionales, que se acumulan: cada una es distinta).
+ *  - Una sola captura por evidencia y hoja: volver a tomarla reemplaza a la que estaba en cola (salvo las fotos y videos adicionales, que se acumulan: cada uno es distinto).
  *  - Sin el módulo de archivos (la app instalada es anterior) no se guarda nada y se mantiene el aviso de "exige conexión".
  */
 
@@ -149,7 +149,7 @@ export interface EntradaCaptura {
 export async function guardarCapturaPendiente(e: EntradaCaptura): Promise<CapturaPendiente> {
   const m = await cargar();
   const id = nuevoId();
-  const video = e.codigo === 'encendido';
+  const video = esCodigoVideo(e.codigo);
   let archivo: string | null = null;
   let cuadro: string | null = null;
   try {
@@ -161,8 +161,8 @@ export async function guardarCapturaPendiente(e: EntradaCaptura): Promise<Captur
     throw error;
   }
 
-  // Las fotos adicionales nunca se reemplazan: cada toma es una foto extra distinta
-  if (e.codigo !== 'adicional') {
+  // Las fotos y videos adicionales nunca se reemplazan: cada toma es una extra distinta
+  if (!esCodigoAdicional(e.codigo)) {
     for (const anterior of [...m.values()]) {
       if (anterior.idUsuario === e.idUsuario && anterior.idOsEquipo === e.idOsEquipo && anterior.codigo === e.codigo && anterior.pagina === e.pagina) {
         await quitar(anterior.idLocal);
@@ -333,7 +333,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
       }
       if (destino !== 'rechazada') continue; // falla pasajera: se reintenta en la próxima vuelta
       // El servidor no la quitó (ya no existía o el equipo ya no está en ejecución): se avisa y se deja de insistir
-      resumen.avisos.push(`No se pudo quitar una foto adicional: ${e instanceof Error ? e.message : 'el servidor no lo permitió.'}`);
+      resumen.avisos.push(`No se pudo quitar una foto o video adicional: ${e instanceof Error ? e.message : 'el servidor no lo permitió.'}`);
     }
     await guardarBajas((await leerBajas()).filter((x) => !(x.idUsuario === b.idUsuario && x.idEvidencia === b.idEvidencia)));
   }

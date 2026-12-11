@@ -8,6 +8,8 @@ import { colores } from '@/tema/colores';
 
 export const DURACION_MIN_SEG = 3;
 export const DURACION_MAX_SEG = 5;
+/** Los videos adicionales no tienen el mínimo del encendido: basta 1 s (el máximo es el mismo). */
+export const DURACION_MIN_ADICIONAL_SEG = 1;
 export const MIN_MOTIVO_FORZAR = 3;
 export const MAX_MOTIVO_FORZAR = 300;
 /** Comentario opcional de una foto (mismo tope que el servidor). */
@@ -66,9 +68,9 @@ export function textoDuracion(seg: number | null | undefined): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Se puede detener la grabación desde los 3 s (el mínimo del microvideo). */
-export function puedeDetener(seg: number): boolean {
-  return seg >= DURACION_MIN_SEG;
+/** Se puede detener la grabación desde el mínimo: 3 s en el encendido, 1 s en un video adicional. */
+export function puedeDetener(seg: number, minimo: number = DURACION_MIN_SEG): boolean {
+  return seg >= minimo;
 }
 
 /** Avance de la barra de grabación (0 a 1 sobre el máximo de 5 s). */
@@ -157,6 +159,17 @@ export const EVIDENCIA_ADICIONAL: Evidencia = {
   tieneCuadro: false,
 };
 
+/** La que abre la cámara para un video adicional (hasta 5 s): como las fotos adicionales, sin IA y fuera de las 9. */
+export const VIDEO_ADICIONAL: Evidencia = {
+  ...EVIDENCIA_ADICIONAL,
+  orden: 11,
+  codigo: 'video_adicional',
+  nombre: 'Videos adicionales',
+  descripcion: 'Video extra del servicio · máximo 5 s',
+  medio: 'video',
+  esVideo: true,
+};
+
 /** "menos de 1 min", "29 min", "2 h 5 min": cuánto tardó en llegar al servidor una toma hecha sin señal. */
 export function textoRetraso(seg: number | null | undefined): string {
   const s = Math.max(0, Math.round(seg ?? 0));
@@ -168,10 +181,10 @@ export function textoRetraso(seg: number | null | undefined): string {
   return resto === 0 ? `${h} h` : `${h} h ${resto} min`;
 }
 
-/** "3 fotos" (suman las que esperan señal), con "· 1 esperando señal" si las hay. Las fotos adicionales no tienen tope. */
-export function textoAdicionales(subidas: number, enCola: number): string {
+/** "3 fotos" o "2 videos" (suman los que esperan señal), con "· 1 esperando señal" si los hay. Los adicionales no tienen tope. */
+export function textoAdicionales(subidas: number, enCola: number, que: 'foto' | 'video' = 'foto'): string {
   const total = subidas + enCola;
-  const base = total === 1 ? '1 foto' : `${total} fotos`;
+  const base = total === 1 ? `1 ${que}` : `${total} ${que}s`;
   return enCola > 0 ? `${base} · ${enCola} esperando señal` : base;
 }
 
