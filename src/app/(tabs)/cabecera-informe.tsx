@@ -95,7 +95,19 @@ interface Edicion {
  *  TELÉFONO · POR ENVIAR»; las secciones se funden y se envían solas al volver la señal; el E y el EMP de las pruebas se calculan aquí y el servidor los vuelve a calcular).
  *  Subir fotos de una falla sigue exigiendo conexión.
  */
+/**
+ * La pestaña queda montada al cambiar de equipo: cada equipo tiene su propia pantalla (`key`), para que no pasen de uno a otro
+ * los datos cargados, los avisos ni la IA. Lo editado sin guardar se conserva aparte, en el equipo al que pertenece.
+ */
 export default function PantallaCabeceraInforme() {
+  const params = useLocalSearchParams<{ id?: string; eq?: string; equipo?: string }>();
+  const clave = `${params.id ?? ''}.${params.eq ?? params.equipo ?? ''}`;
+  const [borradores, setBorradores] = useState<Record<string, Edicion>>({});
+  const setEd = (v: Edicion | ((x: Edicion) => Edicion)) => setBorradores((b) => ({ ...b, [clave]: typeof v === 'function' ? v(b[clave] ?? {}) : v }));
+  return <CabeceraDeEquipo key={clave} ed={borradores[clave] ?? {}} setEd={setEd} />;
+}
+
+function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x: Edicion) => Edicion)) => void }) {
   const { sesion } = useSesion();
   const usuario = sesion?.usuario;
   const token = sesion?.token ?? '';
@@ -106,7 +118,6 @@ export default function PantallaCabeceraInforme() {
   const valido = Number.isInteger(idOs) && idOs > 0 && Number.isInteger(idOsEquipo) && idOsEquipo > 0;
 
   const [tab, setTab] = useState<Pestana>(PESTANAS.some((p) => p.id === params.tab) ? (params.tab as Pestana) : 'datos');
-  const [ed, setEd] = useState<Edicion>({});
   const [abiertos, setAbiertos] = useState<Set<Bloque>>(new Set());
   const [guardadaLocal, setGuardadaLocal] = useState<{ cabecera: CabeceraInforme; enviadas: number } | null>(null);
   const [guardando, setGuardando] = useState(false);
