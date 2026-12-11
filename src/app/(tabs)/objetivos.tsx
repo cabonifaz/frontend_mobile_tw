@@ -12,6 +12,7 @@ import { horaRespaldo } from '@/api/respaldo';
 import { obtenerLlegadaConRespaldo, obtenerObjetivosConRespaldo, type AccionEquipo, type ObjetivoEquipo, type Objetivos } from '@/api/ruta';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
+import { HistorialEquipoModal } from '@/componentes/HistorialEquipoModal';
 import { CambiosEquipo, EtiquetaAvance } from '@/componentes/CambiosEquipo';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FilaTiempos, duracion } from '@/componentes/FilaTiempos';
@@ -87,6 +88,8 @@ export default function PantallaObjetivos() {
   const [actualizados, setActualizados] = useState<Objetivos | null>(null);
   const [abierto, setAbierto] = useState<number | null>(null);
   const [pausando, setPausando] = useState<number | null>(null);
+  /** Equipo cuyo historial de informes está abierto. */
+  const [historial, setHistorial] = useState<number | null>(null);
   const [motivo, setMotivo] = useState('');
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
@@ -243,6 +246,7 @@ export default function PantallaObjetivos() {
                   onSeleccionar={() => router.push({ pathname: '/seleccionar-equipo', params: { id: String(idOs), objetivo: String(e.numero) } })}
                   onReanudar={() => void accion(e, 'reanudar')}
                   onTrabajar={() => router.push({ pathname: '/trabajo-equipo', params: { id: String(idOs), equipo: String(e.idOsEquipo) } })}
+                  onHistorial={() => setHistorial(e.idOsEquipo)}
                   onPausar={() => {
                     setMensaje(null);
                     setPausando(e.idOsEquipo);
@@ -258,6 +262,8 @@ export default function PantallaObjetivos() {
           </>
         )}
       </ScrollView>
+
+      {historial !== null && <HistorialEquipoModal idOs={idOs} idOsEquipo={historial} onCerrar={() => setHistorial(null)} />}
 
       <HardStop
         visible={(hardStop || sinLlegada) && !cargando && enfocada}
@@ -291,6 +297,7 @@ function TarjetaObjetivo(props: {
   onSeleccionar: () => void;
   onReanudar: () => void;
   onTrabajar: () => void;
+  onHistorial: () => void;
   onPausar: () => void;
   onConfirmarPausa: () => void;
   onCancelarPausa: () => void;
@@ -331,6 +338,13 @@ function TarjetaObjetivo(props: {
         <View style={estilos.barra}>
           <View style={[estilos.barraRelleno, { width: `${Math.round(avance * 100)}%` }, excedido && { backgroundColor: colores.rojo }]} />
         </View>
+      )}
+
+      {!e.faltaEquipo && (
+        <Pressable onPress={props.onHistorial} style={estilos.detalles} accessibilityRole="button" testID={`historial-${e.idOsEquipo}`}>
+          <Text style={estilos.detallesTexto}>Historial de informes</Text>
+          <Ionicons name="time-outline" size={18} color={colores.primario} />
+        </Pressable>
       )}
 
       {e.bloqueado && (
