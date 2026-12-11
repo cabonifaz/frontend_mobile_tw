@@ -150,6 +150,12 @@ export interface Diagnostico {
   precotizacion: boolean;
   segundaVisita: boolean;
   aplicaGarantia: boolean;
+  /** Análisis de conformidad: lo redacta la IA (origen "ia") o, si no responde, el técnico ("manual"). */
+  texto?: string | null;
+  origen?: 'ia' | 'manual' | null;
+  conformidad?: 'conforme' | 'con_observaciones' | 'no_conforme' | null;
+  /** Los datos cambiaron después de generarlo con IA: hay que volver a generarlo. */
+  desactualizado?: boolean;
 }
 
 export interface OpcionInforme {
@@ -189,6 +195,8 @@ export interface GuardarCabecera {
   fallas?: CuerpoFalla[];
   sinFallas?: boolean;
   comentarioPruebas?: string | null;
+  /** Diagnóstico escrito a mano cuando la IA no responde o no hay señal. */
+  diagnosticoManual?: string;
   diagnostico?: {
     severidadGeneral: Severidad | null;
     estadoEquipo: EstadoEquipoFinal | null;
@@ -262,6 +270,13 @@ export async function guardarCabeceraInforme(
   if (entorno.usarMock) return mockInforme.guardar(cuerpo);
   const r = await solicitar<CabeceraInforme>(`${base(idOs, idOsEquipo)}/cabecera-informe`, { token, metodo: 'PUT', cuerpo, diferido });
   return { mensaje: r.mensaje, cabecera: r.datos ?? null };
+}
+
+/** Pide a la IA el diagnóstico final de todo el trabajo (se guarda en el informe). disponible = false: no respondió y se escribe a mano. */
+export async function generarDiagnosticoIa(token: string, idOs: number, idOsEquipo: number): Promise<{ disponible: boolean; mensaje: string }> {
+  if (entorno.usarMock) return mockInforme.diagnosticoIa();
+  const r = await solicitar<{ disponible: boolean }>(`${base(idOs, idOsEquipo)}/cabecera-informe/diagnostico-ia`, { token, metodo: 'POST', timeoutMs: 90_000 });
+  return { disponible: !!r.datos?.disponible, mensaje: r.mensaje };
 }
 
 /** Sube la foto de una falla; devuelve su id de evidencia (se envía en `fotos` de la falla al guardar). */
@@ -411,9 +426,18 @@ const mockInforme = {
     if (c.fallas) demo.fallas = c.fallas;
     if (c.sinFallas !== undefined) demo.sinFallas = c.sinFallas;
     if (c.comentarioPruebas !== undefined) demo.comentario = c.comentarioPruebas;
-    if (c.diagnostico) demo.diag = c.diagnostico;
+    if (c.diagnostico) demo.diag = { ...demo.diag, ...c.diagnostico };
+    if (demo.diag.origen === 'ia') demo.diag = { ...demo.diag, desactualizado: true };
+    if (c.diagnosticoManual) demo.diag = { ...demo.diag, texto: c.diagnosticoManual, origen: 'manual', conformidad: null, desactualizado: false };
     demo.guardada = true;
     return { mensaje: 'Cabecera del informe guardada.', cabecera: cabeceraDemo() };
+  },
+  async diagnosticoIa() {
+    await esperar(900);
+    if (!demo.diag.severidadGeneral || !demo.diag.estadoEquipo) throw new Error('Elige y guarda la severidad general y el estado del equipo antes de generar el diagnóstico.');
+    const conformidad = demo.diag.estadoEquipo === 'inoperativo' ? 'no_conforme' : demo.fallas.length > 0 || demo.diag.estadoEquipo === 'con_observaciones' ? 'con_observaciones' : 'conforme';
+    demo.diag = { ...demo.diag, origen: 'ia', conformidad, desactualizado: false, texto: 'Diagnóstico de demostración: se revisó el equipo y se verificaron las pruebas de pesaje y excentricidad.' };
+    return { disponible: true, mensaje: 'Diagnóstico generado con IA.' };
   },
   async foto() {
     await esperar(300);

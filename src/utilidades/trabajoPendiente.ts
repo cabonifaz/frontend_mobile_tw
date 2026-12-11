@@ -186,7 +186,8 @@ export function cabeceraConPendientes(base: CabeceraInforme, pendientes: readonl
     c = { ...c, fallas, sinFallas: p.sinFallas ?? (fallas.length > 0 ? false : c.sinFallas) };
   } else if (p.sinFallas !== undefined) c = { ...c, sinFallas: p.sinFallas };
   if (p.comentarioPruebas !== undefined) c = { ...c, comentarioPruebas: p.comentarioPruebas };
-  if (p.diagnostico) c = { ...c, diagnostico: { ...p.diagnostico } };
+  if (p.diagnostico) c = { ...c, diagnostico: { ...c.diagnostico, ...p.diagnostico } };
+  if (p.diagnosticoManual) c = { ...c, diagnostico: { ...c.diagnostico, texto: p.diagnosticoManual, origen: 'manual', conformidad: null, desactualizado: false } };
   return c;
 }
 

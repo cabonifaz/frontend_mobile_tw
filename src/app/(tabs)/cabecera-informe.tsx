@@ -6,11 +6,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { guardarCabeceraOEncolar, puedeGuardarTrabajoSinConexion } from '@/api/colaTrabajo';
-import { obtenerCabeceraInformeConRespaldo, type CabeceraInforme, type CuerpoFalla, type GuardarCabecera, type Severidad } from '@/api/informe';
+import { generarDiagnosticoIa, obtenerCabeceraInformeConRespaldo, type CabeceraInforme, type CuerpoFalla, type GuardarCabecera, type Severidad } from '@/api/informe';
 import { descargarPreInforme, generarPreInformeLocal, puedeGenerarPreInformeLocal } from '@/api/preInforme';
 import { abrirPdf } from '@/api/procedimientos';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
+import { DiagnosticoIa } from '@/componentes/DiagnosticoIa';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { NuevaFallaModal } from '@/componentes/NuevaFallaModal';
 import { Selector } from '@/componentes/Selector';
@@ -81,6 +82,7 @@ interface Edicion {
   sinFallas?: boolean;
   comentario?: string;
   diag?: NonNullable<GuardarCabecera['diagnostico']>;
+  diagManual?: string;
 }
 
 /**
@@ -109,6 +111,8 @@ export default function PantallaCabeceraInforme() {
   const [guardadaLocal, setGuardadaLocal] = useState<{ cabecera: CabeceraInforme; enviadas: number } | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [descargando, setDescargando] = useState(false);
+  const [generando, setGenerando] = useState(false);
+  const [avisoIa, setAvisoIa] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string; detalle?: string } | null>(null);
   const [modal, setModal] = useState<{ indice: number | null; inicial: FallaEditable } | null>(null);
 
@@ -205,18 +209,29 @@ export default function PantallaCabeceraInforme() {
     if (ed.fallas !== undefined) c.fallas = fallas;
     if (ed.sinFallas !== undefined) c.sinFallas = sinFallas;
     if (ed.comentario !== undefined) c.comentarioPruebas = comentario.trim() || null;
-    if (ed.diag !== undefined) c.diagnostico = ed.diag;
+    if (ed.diag !== undefined) {
+      const { severidadGeneral, estadoEquipo, revisionJefatura, precotizacion, segundaVisita, aplicaGarantia } = ed.diag;
+      c.diagnostico = { severidadGeneral, estadoEquipo, revisionJefatura, precotizacion, segundaVisita, aplicaGarantia };
+    }
+    if (ed.diagManual?.trim()) {
+      if (ed.diagManual.trim().length < 20) return 'El diagnóstico escrito debe tener al menos 20 caracteres.';
+      c.diagnosticoManual = ed.diagManual.trim();
+    }
     return c;
   }
 
-  async function guardar() {
-    if (!sucio || guardando) return;
+  /** Devuelve true solo si lo guardado ya llegó al servidor. */
+  async function guardar(): Promise<boolean> {
+    if (!sucio || guardando) return false;
     const cuerpo = armarCuerpo();
-    if (typeof cuerpo === 'string') return setMensaje({ tipo: 'error', texto: cuerpo });
+    if (typeof cuerpo === 'string') {
+      setMensaje({ tipo: 'error', texto: cuerpo });
+      return false;
+    }
     setGuardando(true);
     setMensaje(null);
     try {
-      if (!base || !cab) return;
+      if (!base || !cab) return false;
       const equipo = [cab.datos.marca, cab.datos.modelo].filter(Boolean).join(' ') || 'Equipo';
       const r = await guardarCabeceraOEncolar(token, { idUsuario: usuario?.idUsuario ?? 0, idOs, idOsEquipo, numeroOs: cab.datos.numeroOs, equipo }, cuerpo, base);
       setGuardada(r.datos);
@@ -226,11 +241,35 @@ export default function PantallaCabeceraInforme() {
       if (r.estado === 'enviado') {
         await recargar();
         setGuardada(null);
+        return true;
       }
+      return false;
     } catch (e) {
       setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo guardar la cabecera.', detalle: e instanceof ErrorApi && e.estadoHttp === 0 ? e.detalleTecnico : undefined });
+      return false;
     } finally {
       setGuardando(false);
+    }
+  }
+
+  /** La IA analiza lo que está en el servidor: primero se guarda lo pendiente y, si no llega, se puede escribir a mano. */
+  async function generarDiagnostico() {
+    if (generando || guardando) return;
+    if (datos?.sinConexion) return setAvisoIa('Sin conexión: la IA no puede generar el diagnóstico. Escríbelo a mano o genéralo cuando tengas señal.');
+    if (!sucio && pendientes.length > 0) return setAvisoIa('Hay datos guardados en el teléfono sin enviar. Genéralo cuando se hayan enviado.');
+    setGenerando(true);
+    setAvisoIa(null);
+    try {
+      if (sucio && !(await guardar())) return;
+      const r = await generarDiagnosticoIa(token, idOs, idOsEquipo);
+      if (!r.disponible) return setAvisoIa(r.mensaje);
+      setMensaje(null);
+      await recargar();
+    } catch (e) {
+      const texto = e instanceof Error ? e.message : 'No se pudo generar el diagnóstico.';
+      setAvisoIa(e instanceof ErrorApi && e.estadoHttp === 0 ? `${texto} Puedes escribirlo a mano.` : texto);
+    } finally {
+      setGenerando(false);
     }
   }
 
@@ -535,6 +574,8 @@ export default function PantallaCabeceraInforme() {
                   {(() => {
                     const b = bloquesObservacion(vista);
                     const pruebas = estadoPruebasGenerales(cab.pruebasGenerales);
+                    const analisis = cab.diagnostico;
+                    const diagListo = b.diagnostico && (!!ed.diagManual?.trim() || (!!analisis.texto && !analisis.desactualizado));
                     return (
                       <>
                         <BloqueObs
@@ -631,12 +672,12 @@ export default function PantallaCabeceraInforme() {
                         <BloqueObs
                           abierto={abiertos.has('dia')}
                           onToggle={() => alternar('dia')}
-                          completo={b.diagnostico}
+                          completo={diagListo}
                           numero={4}
                           icono="medkit-outline"
                           titulo="Diagnóstico final"
-                          etiqueta={b.diagnostico ? { texto: 'COMPLETO', verde: true } : { texto: 'PENDIENTE' }}
-                          resumen={b.diagnostico ? `${textoSeveridad(diag.severidadGeneral)} · ${textoEstadoEquipo(diag.estadoEquipo)}` : 'Falta la severidad general y el estado del equipo'}
+                          etiqueta={diagListo ? { texto: 'COMPLETO', verde: true } : { texto: 'PENDIENTE' }}
+                          resumen={!b.diagnostico ? 'Falta la severidad general y el estado del equipo' : `${textoSeveridad(diag.severidadGeneral)} · ${textoEstadoEquipo(diag.estadoEquipo)}${diagListo ? '' : ' · falta el análisis'}`}
                           testID="bloque-diagnostico"
                         >
                           <Text style={estilos.etiqueta}>Severidad general *</Text>
@@ -659,6 +700,16 @@ export default function PantallaCabeceraInforme() {
                           <Interruptor titulo="Precotización" detalle="Repuestos o servicio adicional" valor={diag.precotizacion} onCambio={(v) => cambiar({ diag: { ...diag, precotizacion: v } })} editable={editable} testID="sw-precotizacion" />
                           <Interruptor titulo="Segunda visita" detalle="Se programa nueva atención" valor={diag.segundaVisita} onCambio={(v) => cambiar({ diag: { ...diag, segundaVisita: v } })} editable={editable} testID="sw-segunda-visita" />
                           <Interruptor titulo="Aplica garantía" detalle="Dentro del período de garantía" valor={diag.aplicaGarantia} onCambio={(v) => cambiar({ diag: { ...diag, aplicaGarantia: v } })} editable={editable} testID="sw-garantia" />
+                          <DiagnosticoIa
+                            diagnostico={analisis}
+                            editable={editable}
+                            generando={generando}
+                            aviso={avisoIa}
+                            manual={ed.diagManual ?? (analisis.origen === 'manual' ? (analisis.texto ?? '') : '')}
+                            mostrarManual={editable && (!!avisoIa || !!datos?.sinConexion || analisis.origen === 'manual' || ed.diagManual !== undefined)}
+                            onManual={(t) => cambiar({ diagManual: t })}
+                            onGenerar={() => void generarDiagnostico()}
+                          />
                         </BloqueObs>
                       </>
                     );
