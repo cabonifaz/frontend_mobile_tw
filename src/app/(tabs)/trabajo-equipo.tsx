@@ -14,6 +14,7 @@ import { Aviso } from '@/componentes/Aviso';
 import { CertificadoModal } from '@/componentes/CertificadoModal';
 import { CierreEquipoModal } from '@/componentes/CierreEquipoModal';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { HistorialEquipoModal } from '@/componentes/HistorialEquipoModal';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useTrabajoPendiente } from '@/hooks/useTrabajoPendiente';
@@ -53,6 +54,7 @@ export default function PantallaTrabajoEquipo() {
   const [errorCierre, setErrorCierre] = useState<string | null>(null);
   const [generando, setGenerando] = useState(false);
   const [revisando, setRevisando] = useState(false);
+  const [verHistorial, setVerHistorial] = useState(false);
   const token = sesion?.token ?? '';
 
   // HU-18: lo guardado en el teléfono sin enviar; al terminar un envío (`enviadas`) se vuelve a leer del servidor
@@ -264,6 +266,11 @@ export default function PantallaTrabajoEquipo() {
               <View style={estilos.barra}>
                 <View style={[estilos.barraRelleno, { width: `${Math.round(avance.fraccion * 100)}%` }]} />
               </View>
+              <Pressable onPress={() => setVerHistorial(true)} style={estilos.historial} accessibilityRole="button" testID="ver-historial">
+                <Ionicons name="time-outline" size={20} color={colores.primario} />
+                <Text style={estilos.historialTexto}>Historial de informes</Text>
+                <Ionicons name="chevron-forward" size={18} color={colores.primario} />
+              </Pressable>
             </View>
 
             {revisando && porResolver.length > 0 && (
@@ -333,6 +340,7 @@ export default function PantallaTrabajoEquipo() {
           </>
         )}
       </ScrollView>
+      {verHistorial && <HistorialEquipoModal idOs={idOs} idOsEquipo={idOsEquipo} onCerrar={() => setVerHistorial(false)} />}
       <CertificadoModal visible={modalCertificado} idOs={idOs} idOsEquipo={idOsEquipo} onCerrar={alCerrarCertificado} />
       <CierreEquipoModal
         visible={cierreAbierto}
@@ -395,6 +403,8 @@ const estilos = StyleSheet.create({
   tituloFila: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
   titulo: { fontWeight: '700', color: colores.titulo, flexShrink: 1 },
   subtitulo: { color: colores.textoSecundario, fontSize: 14, marginBottom: 12 },
+  historial: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: colores.bordeSuave },
+  historialTexto: { flex: 1, color: colores.primario, fontWeight: '700', fontSize: 16 },
   tarjeta: { backgroundColor: colores.blanco, borderWidth: 1, borderColor: colores.bordeSuave, borderRadius: radios.tarjeta, padding: 16 },
   filaCabecera: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   servicio: { fontSize: 19, fontWeight: '800', color: colores.titulo, lineHeight: 25 },
