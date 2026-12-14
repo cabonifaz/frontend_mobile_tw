@@ -470,3 +470,9 @@ observaciones del equipo (`os_equipo_observacion`). La app pide tomar la Inicial
 **Viático y gasto.** El **viático** es lo que asigna Jefatura y el técnico rinde (origen `viatico`). El **gasto** es lo que registra aparte (origen `reembolso`, `fuera_rendicion = 1`): no descuenta el "por rendir" ni entra en el saldo de la rendición, no bloquea su cierre y, al aprobarlo, se avisa a Contabilidad para pagarlo (migración 143; las rendiciones ya cerradas no se recalculan). Los dos quedan `pendiente` hasta que el Jefe de Operaciones los aprueba, observa o rechaza.
 
 **Gastos sobre OS / OM finalizadas.** `GET api/movil/viaticos/ordenes` (`SP_ObtenerOrdenesGastoMovil`) lista las OS u OM del técnico (OM = `orden_servicio.tipo = 'OM'`) de los últimos 180 días, incluidas las finalizadas. `SP_RendirGastoMovil` acepta un gasto sobre ellas aunque no tengan programación confirmada o la rendición esté cerrada. En el gasto la fecha y hora (`fecha_gasto`, `hora_gasto`) las pone la app al enviar y no se editan al corregir; en el viático el técnico indica la fecha. En una orden finalizada (o con rendición cerrada) se notifica al Jefe de Operaciones, al jefe del área y al técnico. Scripts: `_aplicar_gastos_finalizadas.sql` y `_aplicar_gasto_aparte_de_viatico.sql`.
+
+## Firma por informe (HU-17)
+
+Cada informe generado tiene su propia firma: la `clave` de `firma-informes/{clave}/…` es del informe (nombre, cargo y N° interno del informe), así que un informe nuevo
+nace pendiente. Si se marcan varios del mismo responsable, la app repite la llamada con el mismo trazo (o la misma foto) por cada clave; el link y el QR firman un solo informe.
+La firma del cliente en la constancia sigue cubriendo los informes que estén pendientes en ese momento. Script: `database/_aplicar_firma_por_informe.sql`.

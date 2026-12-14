@@ -241,6 +241,25 @@ export function alternarTodos(informes: InformeFirma[], marcados: ReadonlySet<nu
 
 export const textoBotonFirmar = (n: number) => `Firmar (${n})`;
 
+/** Un responsable y los informes suyos que se van a firmar con el mismo trazo (el back guarda una firma por informe: una clave cada uno). */
+export type GrupoFirma = ResponsableFirma & { claves: string[] };
+
+export function agruparPorPersona(lista: ResponsableFirma[]): GrupoFirma[] {
+  const grupos: GrupoFirma[] = [];
+  for (const r of lista) {
+    const g = grupos.find((x) => x.nombre === r.nombre && x.cargo === r.cargo);
+    if (!g) {
+      grupos.push({ ...r, claves: [r.clave] });
+      continue;
+    }
+    g.claves.push(r.clave);
+    g.nInformes += r.nInformes;
+    g.informes = [g.informes, r.informes].filter(Boolean).join(' · ');
+    if (r.firma !== 'firmado') g.firma = r.firma;
+  }
+  return grupos;
+}
+
 /** Lo que sigue al firmar a un responsable: el siguiente de la cola, o null si era el último. */
 export function siguienteResponsable(claves: string[], actual: string): string | null {
   const i = claves.indexOf(actual);

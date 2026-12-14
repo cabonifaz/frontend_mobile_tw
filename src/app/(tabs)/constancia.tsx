@@ -432,7 +432,7 @@ function Resultado({ k, cerrado, idOs, ocupado, error, onTerminar }: { k: Consta
           {k.faltan.map((f) => {
             const t = textoFalta(f);
             return (
-              <View key={f.nombre}>
+              <View key={`${f.nombre}-${f.informes}`}>
                 <Text style={estilos.faltaTitulo}>
                   <Ionicons name="person-outline" size={14} color={colores.amarilloTexto} /> Falta firmar: {t.titulo}
                 </Text>

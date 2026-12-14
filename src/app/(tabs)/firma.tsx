@@ -15,11 +15,11 @@ import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
-import { MOTIVO_AUSENTE_MAX, firmaSuficiente, motivoAusenteValido, siguienteResponsable, textoPaso, textoUnaFirma } from '@/utilidades/firmas';
+import { MOTIVO_AUSENTE_MAX, agruparPorPersona, firmaSuficiente, motivoAusenteValido, siguienteResponsable, textoPaso, textoUnaFirma } from '@/utilidades/firmas';
 
 /**
  * HU-17 — "Firma del responsable". Se llega desde la lista de informes con los responsables de los informes marcados (uno detrás de otro: "1 Rosa Quispe — 2 Luis Torres")
- * y también con "Editar firma". Una sola firma vale para todos los informes del responsable. Por dispositivo se dibuja en el lienzo; "Cliente ausente" deja constancia de la
+ * y también con "Editar firma". Cada informe tiene su firma: un trazo vale solo para los informes marcados de ese responsable. Por dispositivo se dibuja en el lienzo; "Cliente ausente" deja constancia de la
  * aceptación tácita (la firma sigue pendiente); "Formato físico" lleva a tomar la foto del papel. "Enviar link" y "Generar QR" dan al responsable una página donde firma sus
  * informes desde su propio celular; la pantalla se entera sola y sigue con el siguiente. El servidor rechaza una firma igual a la de OTRO responsable de la misma orden ("Firma repetida"): se muestra con su motivo.
  */
@@ -54,9 +54,11 @@ export default function PantallaFirma() {
   }, `${idOs}|${params.claves ?? ''}`);
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
-  const responsables = claves.map((c) => datos?.firmas.responsables.find((r) => r.clave === c)).filter((r): r is ResponsableFirma => !!r);
-  const claveActual = claves[actual] ?? '';
-  const r = responsables.find((x) => x.clave === claveActual);
+  const responsables = agruparPorPersona(claves.map((c) => datos?.firmas.responsables.find((r) => r.clave === c)).filter((r): r is ResponsableFirma => !!r));
+  const r = responsables[actual];
+  const claveActual = r?.clave ?? '';
+  /** El link o QR es de un solo informe. */
+  const variosInformes = (r?.claves.length ?? 0) > 1;
   const cliente = datos?.firmas.cabecera.cliente;
   const previa = r && editar && r.firma === 'firmado' ? r.trazos : null;
   const firmoPorEnlace = !!r && esperando === r.clave && r.firma === 'firmado';
@@ -85,12 +87,13 @@ export default function PantallaFirma() {
   }
 
   function avanzar(textoOk: string) {
-    const siguiente = siguienteResponsable(claves, claveActual);
+    const orden = responsables.map((x) => x.clave);
+    const siguiente = siguienteResponsable(orden, claveActual);
     setFirmados((f) => [...f, claveActual]);
     setTrazos([]);
     setRechazo(null);
     if (siguiente) {
-      setActual(claves.indexOf(siguiente));
+      setActual(orden.indexOf(siguiente));
       setMensaje(textoOk);
     } else {
       router.replace({ pathname: '/firma-informes', params: { id: String(idOs) } });
@@ -103,8 +106,9 @@ export default function PantallaFirma() {
     setRechazo(null);
     setMensaje(null);
     try {
-      const res = await firmarResponsable(token, idOs, r.clave, { modo: 'dispositivo', trazos });
-      avanzar(res.mensaje);
+      let ultimo = '';
+      for (const clave of r.claves) ultimo = (await firmarResponsable(token, idOs, clave, { modo: 'dispositivo', trazos })).mensaje;
+      avanzar(r.claves.length > 1 ? `Firma de ${r.nombre} registrada para ${r.claves.length} informes.` : ultimo);
     } catch (e) {
       const texto = e instanceof Error ? e.message : 'No se pudo registrar la firma.';
       if (e instanceof ErrorApi && e.idTipoMensaje === 1 && /propia firma/.test(texto)) setRechazo(texto);
@@ -118,10 +122,11 @@ export default function PantallaFirma() {
     if (!r || !motivoAusenteValido(motivo) || ocupado) return;
     setOcupado(true);
     try {
-      const res = await firmarResponsable(token, idOs, r.clave, { modo: 'ausente', motivo: motivo.trim() });
+      let ultimo = '';
+      for (const clave of r.claves) ultimo = (await firmarResponsable(token, idOs, clave, { modo: 'ausente', motivo: motivo.trim() })).mensaje;
       setAusente(false);
       setMotivo('');
-      avanzar(res.mensaje);
+      avanzar(ultimo);
     } catch (e) {
       setAusente(false);
       setMensaje(e instanceof Error ? e.message : 'No se pudo registrar.');
@@ -157,7 +162,7 @@ export default function PantallaFirma() {
               {cliente ? ` · ${cliente}` : ''}
             </Text>
 
-            {claves.length > 1 && (
+            {responsables.length > 1 && (
               <View style={estilos.pasos} testID="pasos-firma">
                 {responsables.map((x, i) => {
                   const hecho = firmados.includes(x.clave);
@@ -173,7 +178,7 @@ export default function PantallaFirma() {
                     </View>
                   );
                 })}
-                <Text style={estilos.pasoConteo}>{textoPaso(Math.min(firmados.length + 1, claves.length), claves.length)}</Text>
+                <Text style={estilos.pasoConteo}>{textoPaso(Math.min(firmados.length + 1, responsables.length), responsables.length)}</Text>
               </View>
             )}
 
@@ -194,11 +199,12 @@ export default function PantallaFirma() {
 
             <View style={estilos.opciones}>
               <Opcion texto="Firmar en dispositivo" activa />
-              <Opcion texto="Enviar link" onPress={() => void pedirEnlace('link')} testID="enviar-link" />
-              <Opcion texto="Generar QR" onPress={() => void pedirEnlace('qr')} testID="generar-qr" />
+              <Opcion texto="Enviar link" onPress={() => void pedirEnlace('link')} deshabilitada={variosInformes} testID="enviar-link" />
+              <Opcion texto="Generar QR" onPress={() => void pedirEnlace('qr')} deshabilitada={variosInformes} testID="generar-qr" />
               <Opcion texto="Cliente ausente" onPress={() => setAusente(true)} testID="cliente-ausente" />
-              <Opcion texto="Formato físico" onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs), clave: r.clave } })} testID="formato-fisico" />
+              <Opcion texto="Formato físico" onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs), clave: r.claves.join(',') } })} testID="formato-fisico" />
             </View>
+            {variosInformes && <Text style={estilos.proximamente}>Link y QR firman un informe por vez: marca uno solo para usarlos.</Text>}
             {firmoPorEnlace ? (
               <View style={{ marginBottom: 10 }} testID="firmado-por-enlace">
                 <Aviso tipo="info" mensaje={`${r.nombre} ya firmó desde su celular.`} />
@@ -259,8 +265,8 @@ export default function PantallaFirma() {
               {rechazo
                 ? `Pide a ${r.nombre} que firme con su propia firma. Si no está presente, usa «Cliente ausente» o el formato físico.`
                 : editar
-                  ? '«Editar firma» reemplaza la firma del responsable en todos sus informes y queda registrada.'
-                  : 'La firma se guarda como trazos digitales y vale para todos los informes de este responsable.'}
+                  ? '«Editar firma» reemplaza la firma de este informe y queda registrada.'
+                  : 'La firma vale solo para los informes marcados; los que generes después quedan pendientes.'}
             </Text>
           </>
         )}

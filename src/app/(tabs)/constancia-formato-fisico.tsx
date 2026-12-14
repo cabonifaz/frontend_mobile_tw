@@ -26,7 +26,9 @@ export default function PantallaConstanciaFormatoFisico() {
   const d = useDiseno();
   const params = useLocalSearchParams<{ id?: string; clave?: string }>();
   const idOs = Number(params.id);
-  const clave = /^[0-9a-f]{32}$/.test(params.clave ?? '') ? params.clave! : null;
+  // Una clave por informe: si se marcaron varios, la misma foto se guarda en cada uno
+  const claves = (params.clave ?? '').split(',').filter((c) => /^[0-9a-f]{32}$/.test(c));
+  const clave = claves.length > 0;
   const valido = Number.isInteger(idOs) && idOs > 0;
   const [camara, setCamara] = useState(false);
   const [foto, setFoto] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export default function PantallaConstanciaFormatoFisico() {
     setOcupado(true);
     setError(null);
     try {
-      if (clave) await firmarResponsableFisico(token, idOs, clave, { fotoUri: foto, nombre });
+      if (clave) for (const c of claves) await firmarResponsableFisico(token, idOs, c, { fotoUri: foto, nombre });
       else await constanciaFormatoFisico(token, idOs, { fotoUri: foto, nombre });
       router.replace(clave ? { pathname: '/firma-informes', params: { id: String(idOs) } } : { pathname: '/constancia', params: { id: String(idOs) } });
     } catch (e) {

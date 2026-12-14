@@ -19,7 +19,7 @@ import { alternarTodos, clavesDeSeleccion, etiquetaInforme, seleccionable, texto
 
 /**
  * HU-17 — "Lista de informes" (firma múltiple). Los informes técnicos de la OS (uno por equipo): COMPLETO (generado, con su responsable) o INCOMPLETO con el motivo.
- * Se marcan los que se van a firmar ("Seleccionar todos"); un responsable firma una sola vez todos sus informes. Los firmados muestran la firma, la hora y "Editar firma".
+ * Se marcan los que se van a firmar ("Seleccionar todos"); cada informe tiene su firma y un trazo vale solo para los marcados. Los firmados muestran la firma, la hora y "Editar firma".
  * Arriba, la aceptación tácita con su cronómetro (lo calcula el servidor y aquí solo se descuenta). Responsable, cargo y teléfono vienen de «Quien atiende en planta».
  */
 export default function PantallaFirmaInformes() {
