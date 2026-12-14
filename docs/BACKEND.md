@@ -432,6 +432,9 @@ Variables ambientales (HU-09), Ensayos y Calibración (HU-10) y Cabecera del inf
 Escanear el QR de un equipo que ocuparía el lugar de otro **no lo cambia**: crea una solicitud y el cambio se aplica cuando Jefatura la aprueba.
 Agregar un equipo como objetivo nuevo (todos los objetivos ya iniciados) no pide aprobación.
 
+Desde «Objetivos de hoy», **Cambiar equipo** (parámetro `objetivo`) vale para cualquier objetivo no finalizado y sin informe generado, aunque ya esté iniciado o con
+ingreso: al aprobarse **empieza de cero** (lo del equipo anterior queda dado de baja). Script: `database/_aplicar_reemplazo_equipo_iniciado.sql`.
+
 | Método y ruta | SP | Detalle |
 | --- | --- | --- |
 | `POST api/movil/servicios/{idOs}/ingresos/agregar?codigo=&verificar=&objetivo=` | `SP_AgregarEquipoExistenteOsMovil` | `requiereAprobacion = true` cuando es un reemplazo (con `verificar=false` crea la solicitud) |

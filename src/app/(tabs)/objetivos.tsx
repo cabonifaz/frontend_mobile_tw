@@ -12,6 +12,7 @@ import { horaRespaldo } from '@/api/respaldo';
 import { obtenerLlegadaConRespaldo, obtenerObjetivosConRespaldo, type AccionEquipo, type ObjetivoEquipo, type Objetivos } from '@/api/ruta';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
+import { CamaraApp } from '@/componentes/CamaraApp';
 import { HistorialEquipoModal } from '@/componentes/HistorialEquipoModal';
 import { CambiosEquipo, EtiquetaAvance } from '@/componentes/CambiosEquipo';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
@@ -20,6 +21,7 @@ import { useAccionesEquipos } from '@/hooks/useAccionesEquipos';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
+import { agregarEquipoPorQrConfirmando } from '@/utilidades/agregarEquipoQr';
 import { esBorrador } from '@/utilidades/ingresoEquipos';
 import { colores, radios } from '@/tema/colores';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
@@ -32,6 +34,7 @@ import { aplicarPendientes, descripcionObjetivo, lineaIdentificacion, tituloObje
  *  - POR INICIAR → "Seleccionar equipo e iniciar" (buscar, escanear su código o registrar uno nuevo). EJECUTANDO → "Pausar" (con motivo) y
  *    "Trabajar en el equipo" (HU-08: las 5 etapas del equipo). PAUSADO → "Reanudar", bloqueado cuando espera la aprobación de un supervisor ("Esperando aprobación de supervisor").
  *  - "Ver detalles": la modificación anterior y la actual del equipo.
+ *  - "Cambiar equipo" (todo objetivo no finalizado): escanea el QR del equipo que ocupará su lugar; Jefatura aprueba y el objetivo empieza de cero.
  *  - HU-06 Hard Stop: sin llegada registrada, un candado rojo bloquea los objetivos. Se decide con la llegada de HU-06 (la registrada en el servidor
  *    o la confirmada sin conexión que aún no se envió), antes de pedir los objetivos.
  *  - Sin conexión: se muestra la última lista guardada y lo que el técnico inicia, pausa o reanuda queda guardado en el teléfono (`colaEquipos`).
@@ -90,6 +93,8 @@ export default function PantallaObjetivos() {
   const [pausando, setPausando] = useState<number | null>(null);
   /** Equipo cuyo historial de informes está abierto. */
   const [historial, setHistorial] = useState<number | null>(null);
+  /** Objetivo cuyo equipo se va a cambiar (cámara QR abierta). */
+  const [cambiando, setCambiando] = useState<ObjetivoEquipo | null>(null);
   const [motivo, setMotivo] = useState('');
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
@@ -130,6 +135,23 @@ export default function PantallaObjetivos() {
       setMotivo('');
     } catch (err) {
       setMensaje({ tipo: 'error', texto: err instanceof Error ? err.message : 'No se pudo actualizar el equipo.' });
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function cambiarEquipo(codigo: string) {
+    const e = cambiando;
+    setCambiando(null);
+    if (!sesion || !o || !e) return;
+    setOcupado(e.idOsEquipo);
+    setMensaje(null);
+    try {
+      const r = await agregarEquipoPorQrConfirmando(sesion.token, idOs, o.resumen.numeroOs, codigo.trim().slice(0, 300), { idOsEquipo: e.idOsEquipo, numero: e.numero });
+      if (!r) setMensaje({ tipo: 'info', texto: 'No se pidió el cambio de equipo.' });
+      else setMensaje({ tipo: 'info', texto: r.mensaje ?? 'Solicitud enviada a Jefatura.' });
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: err instanceof Error ? err.message : 'No se pudo pedir el cambio de equipo.' });
     } finally {
       setOcupado(null);
     }
@@ -247,6 +269,10 @@ export default function PantallaObjetivos() {
                   onReanudar={() => void accion(e, 'reanudar')}
                   onTrabajar={() => router.push({ pathname: '/trabajo-equipo', params: { id: String(idOs), equipo: String(e.idOsEquipo) } })}
                   onHistorial={() => setHistorial(e.idOsEquipo)}
+                  onCambiarEquipo={() => {
+                    setMensaje(null);
+                    setCambiando(e);
+                  }}
                   onPausar={() => {
                     setMensaje(null);
                     setPausando(e.idOsEquipo);
@@ -262,6 +288,8 @@ export default function PantallaObjetivos() {
           </>
         )}
       </ScrollView>
+
+      <CamaraApp visible={cambiando !== null} modo="qr" onCerrar={() => setCambiando(null)} onQr={(c) => void cambiarEquipo(c)} />
 
       {historial !== null && <HistorialEquipoModal idOs={idOs} idOsEquipo={historial} onCerrar={() => setHistorial(null)} />}
 
@@ -298,6 +326,7 @@ function TarjetaObjetivo(props: {
   onReanudar: () => void;
   onTrabajar: () => void;
   onHistorial: () => void;
+  onCambiarEquipo: () => void;
   onPausar: () => void;
   onConfirmarPausa: () => void;
   onCancelarPausa: () => void;
@@ -344,6 +373,13 @@ function TarjetaObjetivo(props: {
         <Pressable onPress={props.onHistorial} style={estilos.detalles} accessibilityRole="button" testID={`historial-${e.idOsEquipo}`}>
           <Text style={estilos.detallesTexto}>Historial de informes</Text>
           <Ionicons name="time-outline" size={18} color={colores.primario} />
+        </Pressable>
+      )}
+
+      {e.estado !== 'completado' && (
+        <Pressable onPress={props.onCambiarEquipo} disabled={props.ocupado} style={estilos.detalles} accessibilityRole="button" testID={`cambiar-equipo-${e.idOsEquipo}`}>
+          <Text style={estilos.detallesTexto}>Cambiar equipo</Text>
+          <Ionicons name="swap-horizontal" size={18} color={colores.primario} />
         </Pressable>
       )}
 
