@@ -156,6 +156,8 @@ export default function PantallaTrabajoEquipo() {
     setErrorCierre(null);
     try {
       await generarInforme(token, idOs, idOsEquipo);
+      // Ya terminó: sale de «Progreso Guardado» aunque esta pantalla no llegue a releer
+      void quitarProgreso(usuario?.idUsuario ?? 0, `srv-${idOs}-${idOsEquipo}`);
       setCierreAbierto(false);
       void recargar();
       router.push({ pathname: '/firma-informes', params: { id: String(idOs) } } as Href);

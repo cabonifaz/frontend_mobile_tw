@@ -1,4 +1,6 @@
+import type { Firmas, InformeFirma } from '@/api/firmas';
 import type { Progreso, TipoProgreso } from '@/api/progreso';
+import type { ObjetivoEquipo } from '@/api/ruta';
 
 /** HU-21 — textos y filtros del Progreso Guardado (sin acceso al teléfono: se prueba solo). */
 export type FiltroProgreso = 'todo' | TipoProgreso;
@@ -38,6 +40,31 @@ export function textoGuardado(iso: string, ahora: Date = new Date()): string {
   if (d === dia(ahora)) return `hoy ${hora}`;
   if (d === dia(new Date(ahora.getTime() - 86400_000))) return `ayer ${hora}`;
   return `${lima.slice(8, 10)}/${lima.slice(5, 7)} ${hora}`;
+}
+
+/** Ids de los avances de una orden que ya no tienen nada pendiente: su equipo se completó o el objetivo ya no existe (cambió de equipo). */
+export function progresoTerminado(avances: Progreso[], objetivos: Pick<ObjetivoEquipo, 'idOsEquipo' | 'estado'>[]): string[] {
+  if (objetivos.length === 0) return [];
+  return avances
+    .filter((p) => {
+      const o = objetivos.find((x) => x.idOsEquipo === Number(p.params.equipo));
+      return !o || o.estado === 'completado';
+    })
+    .map((p) => p.id);
+}
+
+export interface OsPorFirmar {
+  idOs: number;
+  numeroOs: string;
+  cliente: string | null;
+  informes: InformeFirma[];
+}
+
+/** Los informes listos y sin firmar de una orden; null si no hay ninguno o el servicio ya se cerró. */
+export function informesPorFirmar(f: Firmas): OsPorFirmar | null {
+  const informes = f.informes.filter((i) => i.completo && i.firma !== 'firmado' && !!i.clave);
+  if (f.cabecera.cerrado || informes.length === 0) return null;
+  return { idOs: f.cabecera.idOs, numeroOs: f.cabecera.numeroOs, cliente: f.cabecera.cliente, informes };
 }
 
 export function textoContador(n: number): string {

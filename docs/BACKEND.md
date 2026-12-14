@@ -476,3 +476,8 @@ observaciones del equipo (`os_equipo_observacion`). La app pide tomar la Inicial
 Cada informe generado tiene su propia firma: la `clave` de `firma-informes/{clave}/…` es del informe (nombre, cargo y N° interno del informe), así que un informe nuevo
 nace pendiente. Si se marcan varios del mismo responsable, la app repite la llamada con el mismo trazo (o la misma foto) por cada clave; el link y el QR firman un solo informe.
 La firma del cliente en la constancia sigue cubriendo los informes que estén pendientes en ese momento. Script: `database/_aplicar_firma_por_informe.sql`.
+
+## Progreso Guardado: depuración e informes por firmar (HU-21)
+
+Sin endpoints nuevos (`api/pendientesTecnico.ts`). Al entrar (menú y lista) se consulta `servicios/{idOs}/objetivos` por cada orden con avances guardados y se quitan los
+equipos completados o que ya no son un objetivo. «Informes por firmar» usa la agenda (`servicios`) y `servicios/{idOs}/firma-informes` de las órdenes con informes (máx. 10).

@@ -3,21 +3,24 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { depurarProgreso, obtenerInformesPorFirmar } from '@/api/pendientesTecnico';
 import { listarProgreso, quitarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { confirmar } from '@/utilidades/dialogos';
-import { ETIQUETA_TIPO, FILTROS_PROGRESO, filtrarProgreso, textoGuardado, type FiltroProgreso } from '@/utilidades/progreso';
+import { ETIQUETA_TIPO, FILTROS_PROGRESO, filtrarProgreso, textoGuardado, type FiltroProgreso, type OsPorFirmar } from '@/utilidades/progreso';
 
 /**
  * HU-21 — Progreso Guardado (Menú → Progreso Guardado).
  * Trabajos sin terminar guardados SOLO en el teléfono: servicios programados (trabajo en el equipo), solicitudes de gastos e ingreso de equipos.
  * Cada tarjeta indica el tipo de trabajo, el paso donde se quedó, el porcentaje de avance y la hora del último guardado.
  * «Continuar» abre la misma pantalla y paso; «Descartar» solo existe en borradores de gastos e ingresos (el servicio programado no se descarta).
+ * Al entrar se quitan los trabajos que el servidor ya da por terminados y, arriba, «Informes por firmar» lleva directo a la firma de cada uno.
  */
 export default function PantallaProgreso() {
   const { sesion } = useSesion();
@@ -27,15 +30,20 @@ export default function PantallaProgreso() {
   const [lista, setLista] = useState<Progreso[] | null>(null);
   const [filtro, setFiltro] = useState<FiltroProgreso>('todo');
 
+  const token = sesion?.token ?? '';
+  const { datos: porFirmar, recargar: recargarFirmas } = useConsulta((tk) => obtenerInformesPorFirmar(tk, idUsuario), `por-firmar|${idUsuario}`);
+
   const cargar = useCallback(async () => setLista(await listarProgreso(idUsuario)), [idUsuario]);
   useFocusEffect(
     useCallback(() => {
-      void cargar();
-    }, [cargar]),
+      void cargar().then(() => depurarProgreso(token, idUsuario));
+      void recargarFirmas();
+    }, [cargar, recargarFirmas, token, idUsuario]),
   );
   useEffect(() => suscribirProgreso(() => void cargar()), [cargar]);
 
   const visibles = filtrarProgreso(lista ?? [], filtro);
+  const firmas = filtro === 'todo' || filtro === 'servicio' ? (porFirmar ?? []) : [];
 
   async function descartar(p: Progreso) {
     const si = await confirmar('¿Descartar este avance?', `Se borrará el borrador de ${p.titulo}. No se puede deshacer.`, 'Descartar');
@@ -77,7 +85,11 @@ export default function PantallaProgreso() {
           })}
         </View>
 
-        {lista !== null && visibles.length === 0 && (
+        {firmas.map((o) => (
+          <TarjetaFirmas key={o.idOs} o={o} />
+        ))}
+
+        {lista !== null && visibles.length === 0 && firmas.length === 0 && (
           <View style={estilos.vacio} testID="progreso-vacio">
             <Ionicons name="checkmark-done-outline" size={34} color={colores.textoTenue} />
             <Text style={estilos.vacioTexto}>No tienes trabajos sin terminar.</Text>
@@ -118,7 +130,45 @@ export default function PantallaProgreso() {
   );
 }
 
+/** Los informes de una orden que esperan firma: cada fila abre la firma de ese informe; el botón, la lista completa. */
+function TarjetaFirmas({ o }: { o: OsPorFirmar }) {
+  const id = String(o.idOs);
+  return (
+    <View style={estilos.tarjeta} testID={`por-firmar-${id}`}>
+      <Text style={estilos.tipo}>INFORMES POR FIRMAR · {o.informes.length}</Text>
+      <Text style={estilos.nombre}>
+        {o.numeroOs}
+        {o.cliente ? ` · ${o.cliente}` : ''}
+      </Text>
+      {o.informes.map((i) => (
+        <Pressable
+          key={i.idOsEquipo}
+          onPress={() => router.push({ pathname: '/firma', params: { id, claves: i.clave! } })}
+          accessibilityRole="button"
+          accessibilityLabel={`Firmar el informe ${i.numeroInforme ?? ''}`}
+          style={estilos.informe}
+          testID={`firmar-informe-${i.idOsEquipo}`}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={estilos.informeNumero}>INFORME {i.numeroInforme ?? '—'}</Text>
+            <Text style={estilos.sub}>{[i.equipo, i.codigoEquipo].filter(Boolean).join(' · ')}</Text>
+            {i.firma === 'ausente' && <Text style={estilos.guardado}>Cliente ausente · firma pendiente</Text>}
+          </View>
+          <Ionicons name="create-outline" size={20} color={colores.primario} />
+        </Pressable>
+      ))}
+      <View style={estilos.acciones}>
+        <View style={{ flex: 1 }}>
+          <Boton titulo="Ver lista de informes" onPress={() => router.push({ pathname: '/firma-informes', params: { id } })} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 const estilos = StyleSheet.create({
+  informe: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colores.bordeSuave, paddingVertical: 10, marginTop: 4 },
+  informeNumero: { fontSize: 14, fontWeight: '800', color: colores.titulo },
   area: { flex: 1, backgroundColor: colores.fondo },
   contenido: { padding: 16, paddingBottom: 28, maxWidth: 560, width: '100%', alignSelf: 'center', gap: 12 },
   tituloFila: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { obtenerBiblioteca, sincronizarProcedimientos } from '@/api/procedimientos';
+import { depurarProgreso } from '@/api/pendientesTecnico';
 import { listarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
 import { Boton } from '@/componentes/Boton';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
@@ -66,10 +67,12 @@ function MenuCampo() {
   const [guardados, setGuardados] = useState<Progreso[]>([]);
   const [recuperar, setRecuperar] = useState<Progreso | null>(null);
   const cargarGuardados = useCallback(async () => setGuardados(await listarProgreso(idUsuario)), [idUsuario]);
+  const tokenProgreso = sesion?.token ?? '';
   useFocusEffect(
     useCallback(() => {
-      void cargarGuardados();
-    }, [cargarGuardados]),
+      // El contador no cuenta lo que ya se terminó (la depuración avisa y la lista se vuelve a leer)
+      void cargarGuardados().then(() => depurarProgreso(tokenProgreso, idUsuario));
+    }, [cargarGuardados, tokenProgreso, idUsuario]),
   );
   useEffect(() => suscribirProgreso(() => void cargarGuardados()), [cargarGuardados]);
   useEffect(() => {
