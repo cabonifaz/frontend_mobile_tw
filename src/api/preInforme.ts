@@ -118,7 +118,8 @@ export async function generarFormatoCampoLocal(cabecera: CabeceraInforme, idOs: 
 
 // ── Seguimiento de Jefatura: la cabecera del informe de un equipo del servicio ─────────────────────────────────────────────
 //   GET api/movil/jefatura/servicios/{idOs}/equipos/{idOsEquipo}/cabecera/pdf
-// Con lo que el técnico lleva guardado (no exige la cabecera completa) y el diseño según el trabajo. Exige conexión: el alcance del jefe lo valida el servidor.
+// Con lo que el técnico lleva guardado (no exige la cabecera completa) y el diseño según el trabajo; si todavía no registra nada, el servidor entrega la hoja para llenar a mano,
+// la misma del técnico. Exige conexión: el alcance del jefe lo valida el servidor.
 export async function descargarCabeceraJefatura(token: string, idOs: number, idOsEquipo: number): Promise<string> {
   if (entorno.usarMock) throw new Error('La cabecera se genera en el servidor: no está disponible en el modo demo.');
   const f = sistemaArchivos();
@@ -133,7 +134,7 @@ export async function descargarCabeceraJefatura(token: string, idOs: number, idO
       { headers: { Authorization: `Bearer ${token}` }, idempotent: true },
     );
   } catch {
-    throw new Error('No se pudo descargar la cabecera. Revisa tu conexión y que el técnico ya la haya guardado.');
+    throw new Error('No se pudo descargar la cabecera. Revisa tu conexión e inténtalo de nuevo.');
   }
   if (!destino.exists || destino.size === 0) {
     try {

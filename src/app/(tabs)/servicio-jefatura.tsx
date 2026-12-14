@@ -64,7 +64,6 @@ export default function PantallaServicioJefatura() {
 
   async function descargar(e: CabeceraEquipoJefatura) {
     setMensaje(null);
-    if (!e.tieneCabecera) return setMensaje({ tipo: 'info', texto: 'El técnico todavía no registra la cabecera de este equipo.' });
     setDescargando(e.idOsEquipo);
     try {
       await abrirPdf(await descargarCabeceraJefatura(sesion?.token ?? '', idOs, e.idOsEquipo));
@@ -184,17 +183,17 @@ export default function PantallaServicioJefatura() {
                       <View style={{ flex: 1 }}>
                         <Text style={estilos.hitoTitulo}>{`#${String(e.numero).padStart(2, '0')} ${e.nombre}`}</Text>
                         <Text style={estilos.hitoDetalle}>{[e.marca, e.modelo, e.numSerie ? `N/S ${e.numSerie}` : null].filter(Boolean).join(' · ')}</Text>
-                        <Text style={estilos.hitoDetalle}>{e.numeroInforme ? `Informe N° ${e.numeroInforme}` : e.tieneCabecera ? 'En registro' : 'Sin cabecera todavía'}</Text>
+                        <Text style={estilos.hitoDetalle}>{e.numeroInforme ? `Informe N° ${e.numeroInforme}` : e.tieneCabecera ? 'En registro' : 'Sin cabecera todavía · hoja para llenar a mano'}</Text>
                       </View>
                       <Pressable
                         onPress={() => void descargar(e)}
                         disabled={descargando !== null}
-                        style={[estilos.llamar, !e.tieneCabecera && { borderColor: colores.borde }]}
+                        style={estilos.llamar}
                         accessibilityRole="button"
                         accessibilityLabel={`Descargar la cabecera del equipo ${e.numero}`}
                         testID={`descargar-cabecera-${e.numero}`}
                       >
-                        {descargando === e.idOsEquipo ? <ActivityIndicator color={colores.primario} /> : <Ionicons name="download-outline" size={24} color={e.tieneCabecera ? colores.primario : colores.textoTenue} />}
+                        {descargando === e.idOsEquipo ? <ActivityIndicator color={colores.primario} /> : <Ionicons name="download-outline" size={24} color={colores.primario} />}
                       </Pressable>
                     </View>
                   ))}
