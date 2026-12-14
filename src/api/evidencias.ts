@@ -241,7 +241,7 @@ const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const CATALOGO: Omit<Evidencia, 'estado' | 'idEvidencia' | 'intento' | 'esVideo' | 'duracionSeg' | 'paginas' | 'motivoRechazoIa' | 'motivoForzado' | 'forzadaPor' | 'forzadaEn' | 'intentosPrevios' | 'capturadaEn' | 'resultadoIa' | 'tieneCuadro'>[] = [
   { orden: 1, codigo: 'placa', nombre: 'Placa de identificación', descripcion: 'Especificaciones del equipo', obligatoria: true, medio: 'foto' },
   { orden: 2, codigo: 'inicial', nombre: 'Inicial', descripcion: 'Estado inicial del equipo', obligatoria: true, medio: 'foto' },
-  { orden: 3, codigo: 'encendido', nombre: 'Encendido', descripcion: 'Video del display (HU-13)', obligatoria: false, medio: 'video' },
+  { orden: 3, codigo: 'encendido', nombre: 'Encendido', descripcion: 'Video del display', obligatoria: false, medio: 'video' },
   { orden: 4, codigo: 'desmontaje', nombre: 'Desmontaje', descripcion: 'Partes desmontadas', obligatoria: false, medio: 'foto' },
   { orden: 5, codigo: 'abierto', nombre: 'Abierto', descripcion: 'Interior del equipo', obligatoria: false, medio: 'foto' },
   { orden: 6, codigo: 'prueba', nombre: 'Prueba', descripcion: 'Equipo con pesas patrón', obligatoria: false, medio: 'foto' },

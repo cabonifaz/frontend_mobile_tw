@@ -284,7 +284,7 @@ function firmasDemo(): Firmas {
     fila(CLAVE_ROSA, '0921', 1, 'Balanza de plataforma', 'BAL-012', 'Rosa Quispe', 'Jefa de almacén', '987 111 222'),
     fila(CLAVE_ROSA, '0923', 2, 'Balanza de piso', 'BAL-015', 'Rosa Quispe', 'Jefa de almacén', '987 111 222'),
     fila(CLAVE_LUIS, '0924', 3, 'Balanza de mostrador', 'BAL-020', 'Luis Torres', 'Supervisor de calidad', '945 186 094'),
-    { idOsEquipo: 4, idInforme: null, numeroInforme: '0925-2026', equipo: 'Báscula colgante', codigoEquipo: 'BAL-031', completo: false, motivo: 'Falta finalizar el trabajo en el equipo (HU-16)', responsable: null, cargo: null, telefono: null, clave: null, firma: 'incompleto', firmadoEn: null },
+    { idOsEquipo: 4, idInforme: null, numeroInforme: '0925-2026', equipo: 'Báscula colgante', codigoEquipo: 'BAL-031', completo: false, motivo: 'Falta finalizar el trabajo en el equipo', responsable: null, cargo: null, telefono: null, clave: null, firma: 'incompleto', firmadoEn: null },
   ];
   const responsables: ResponsableFirma[] = [
     { clave: CLAVE_ROSA, nombre: 'Rosa Quispe', cargo: 'Jefa de almacén', telefono: '987 111 222', nInformes: 2, informes: '0921-2026 · 0923-2026', firma: rosa ? 'firmado' : 'pendiente', modo: rosa?.modo ?? null, resuelto: !!rosa, firmadoEn: rosa?.en ?? null, firmante: null, motivo: null, trazos: rosa ? { trazos: rosa.trazos } : null },
