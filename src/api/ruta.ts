@@ -125,21 +125,21 @@ export interface ResultadoDemora {
 
 const ruta = (idOs: number) => `/api/movil/servicios/${encodeURIComponent(String(idOs))}`;
 
-export async function obtenerDemoras(token: string, idOs: number): Promise<ContextoDemoras> {
+export async function obtenerDemoras(token: string, idOs: number, idProgramacion?: number | null): Promise<ContextoDemoras> {
   if (entorno.usarMock) return mockRuta.demoras(idOs);
-  return (await solicitar<ContextoDemoras>(`${ruta(idOs)}/demoras`, { token })).datos!;
+  return (await solicitar<ContextoDemoras>(conVisita(`${ruta(idOs)}/demoras`, await resolverVisita(idOs, idProgramacion)), { token })).datos!;
 }
 
 /**
  * Igual que `obtenerDemoras`, pero sin conexión devuelve lo último guardado en el teléfono (motivos, ETA, demoras) para poder
  * registrar la demora igual: se envía sola cuando vuelva la señal.
  */
-export async function obtenerDemorasConRespaldo(token: string, idUsuario: number, idOs: number): Promise<ConRespaldo<ContextoDemoras>> {
+export async function obtenerDemorasConRespaldo(token: string, idUsuario: number, idOs: number, idProgramacion?: number | null): Promise<ConRespaldo<ContextoDemoras>> {
   if (entorno.usarMock) return { datos: await mockRuta.demoras(idOs), sinConexion: false, guardadoEn: new Date() };
-  return conRespaldo(idUsuario, `demoras.${idOs}`, () => obtenerDemoras(token, idOs));
+  return conRespaldoDeVisita(idUsuario, 'demoras', idOs, idProgramacion, (v) => obtenerDemoras(token, idOs, v), () => null);
 }
 
-export async function registrarDemora(token: string, idOs: number, d: NuevaDemora, diferido?: EnvioDiferido): Promise<{ mensaje: string; datos: ResultadoDemora | null }> {
+export async function registrarDemora(token: string, idOs: number, d: NuevaDemora, diferido?: EnvioDiferido, idProgramacion?: number | null): Promise<{ mensaje: string; datos: ResultadoDemora | null }> {
   if (entorno.usarMock) return mockRuta.registrarDemora(idOs, d);
   const form = new FormData();
   form.append('tipo', d.tipo);
@@ -151,7 +151,7 @@ export async function registrarDemora(token: string, idOs: number, d: NuevaDemor
   form.append('precisionMetros', d.ubicacion.precisionMetros.toFixed(1));
   form.append('capturadoEn', d.capturadoEn);
   if (d.fotoUri) await agregarArchivo(form, 'foto', d.fotoUri, 'evidencia.jpg', 'image/jpeg');
-  const r = await solicitar<ResultadoDemora>(`${ruta(idOs)}/demoras`, { token, metodo: 'POST', cuerpo: form, diferido });
+  const r = await solicitar<ResultadoDemora>(conVisita(`${ruta(idOs)}/demoras`, await resolverVisita(idOs, idProgramacion)), { token, metodo: 'POST', cuerpo: form, diferido });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
 

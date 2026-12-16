@@ -309,9 +309,9 @@ export async function obtenerDetalleServicio(token: string, idOs: number, idProg
   return r.datos!;
 }
 
-export async function obtenerChecklistSalida(token: string, idOs: number): Promise<ChecklistSalida> {
+export async function obtenerChecklistSalida(token: string, idOs: number, idProgramacion?: number | null): Promise<ChecklistSalida> {
   if (entorno.usarMock) return mockPresalida.checklist(idOs);
-  const r = await solicitar<ChecklistSalida>(`${rutaServicio(idOs)}/checklist`, { token });
+  const r = await solicitar<ChecklistSalida>(conVisita(`${rutaServicio(idOs)}/checklist`, await resolverVisita(idOs, idProgramacion)), { token });
   return r.datos!;
 }
 
@@ -322,9 +322,9 @@ export async function obtenerDetalleServicioConRespaldo(token: string, idUsuario
 }
 
 /** HU-18: el checklist de pre-salida (los formatos del servicio) también se ve sin conexión con lo último guardado; marcarlo sí exige conexión. */
-export async function obtenerChecklistSalidaConRespaldo(token: string, idUsuario: number, idOs: number): Promise<ChecklistSalida> {
+export async function obtenerChecklistSalidaConRespaldo(token: string, idUsuario: number, idOs: number, idProgramacion?: number | null): Promise<ChecklistSalida> {
   if (entorno.usarMock) return obtenerChecklistSalida(token, idOs);
-  return (await conRespaldo(idUsuario, `servicio.checklist.${idOs}`, () => obtenerChecklistSalida(token, idOs))).datos;
+  return (await conRespaldoDeVisita(idUsuario, 'servicio.checklist', idOs, idProgramacion, (v) => obtenerChecklistSalida(token, idOs, v), () => null)).datos;
 }
 
 export async function marcarItemChecklist(
@@ -334,7 +334,7 @@ export async function marcarItemChecklist(
   confirmado: boolean,
 ): Promise<ResultadoChecklist> {
   if (entorno.usarMock) return mockPresalida.marcar(idOs, codigo, confirmado);
-  const r = await solicitar<ChecklistSalida>(`${rutaServicio(idOs)}/checklist/${codigo}`, {
+  const r = await solicitar<ChecklistSalida>(conVisita(`${rutaServicio(idOs)}/checklist/${codigo}`, await visitaDe(idOs)), {
     token,
     metodo: 'PUT',
     cuerpo: { confirmado },
@@ -344,7 +344,7 @@ export async function marcarItemChecklist(
 
 export async function solicitarAutorizacionSalida(token: string, idOs: number, motivo: string): Promise<ResultadoChecklist> {
   if (entorno.usarMock) return mockPresalida.solicitar(idOs);
-  const r = await solicitar<ChecklistSalida>(`${rutaServicio(idOs)}/solicitar-autorizacion`, {
+  const r = await solicitar<ChecklistSalida>(conVisita(`${rutaServicio(idOs)}/solicitar-autorizacion`, await visitaDe(idOs)), {
     token,
     metodo: 'POST',
     cuerpo: { motivo: motivo.trim() || null },

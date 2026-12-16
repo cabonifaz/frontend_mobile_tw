@@ -9,6 +9,7 @@ import {
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
 import { registrarDemora, type NuevaDemora, type ResultadoDemora, type TipoDemora } from './ruta';
+import { visitaDe } from './visita';
 
 /**
  * Demoras guardadas en el teléfono para enviarlas cuando vuelva la señal (HU-05 · trabajo sin conexión).
@@ -32,6 +33,8 @@ export interface DemoraPendiente {
   idLocal: string;
   idUsuario: number;
   idOs: number;
+  /** Visita en la que se registró (programación parcial); sin valor = la OS completa. */
+  idProgramacion?: number | null;
   numeroOs: string;
   /** Nombre del motivo, para mostrarlo en la lista. */
   motivo: string;
@@ -201,7 +204,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenSincro
     if (foto && (sueltaFoto || !(await existeArchivo(foto)))) foto = null;
 
     try {
-      await registrarDemora(token, p.idOs, aNuevaDemora(p, foto), { capturadoEn: p.capturadoEn, intentos: p.intentos });
+      await registrarDemora(token, p.idOs, aNuevaDemora(p, foto), { capturadoEn: p.capturadoEn, intentos: p.intentos }, p.idProgramacion ?? null);
       await quitar(p.idLocal);
       resumen.enviadas++;
       totalEnviadas++;
@@ -250,14 +253,17 @@ export async function registrarDemoraOEncolar(
   datos: { idUsuario: number; numeroOs: string; motivo: string },
   demora: NuevaDemora,
 ): Promise<ResultadoRegistro> {
+  // La visita se fija al registrar: si la demora se envía después, va a esta aunque el técnico haya abierto otra
+  const idProgramacion = await visitaDe(idOs);
   try {
-    const r = await registrarDemora(token, idOs, demora);
+    const r = await registrarDemora(token, idOs, demora, undefined, idProgramacion);
     return { estado: 'enviada', mensaje: r.mensaje, datos: r.datos };
   } catch (e) {
     if (!(e instanceof ErrorApi) || e.estadoHttp !== 0) throw e;
     const pendiente = await encolarDemora({
       idUsuario: datos.idUsuario,
       idOs,
+      idProgramacion,
       numeroOs: datos.numeroOs,
       motivo: datos.motivo,
       tipo: demora.tipo,

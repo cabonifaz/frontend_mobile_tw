@@ -189,9 +189,9 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
     await enLotes(ordenes, PARALELO, async (o) => {
       const visita = o.idProgramacion ?? null;
       await intentar(() => obtenerDetalleServicioConRespaldo(token, idUsuario, o.idOs, visita));
-      await intentar(() => obtenerChecklistSalidaConRespaldo(token, idUsuario, o.idOs));
+      await intentar(() => obtenerChecklistSalidaConRespaldo(token, idUsuario, o.idOs, visita));
       await intentar(() => obtenerLlegadaConRespaldo(token, idUsuario, o.idOs, visita));
-      await intentar(() => obtenerDemorasConRespaldo(token, idUsuario, o.idOs));
+      await intentar(() => obtenerDemorasConRespaldo(token, idUsuario, o.idOs, visita));
       await intentar(() => obtenerOpcionesEquipoNuevoConRespaldo(token, idUsuario, o.idOs));
       const obj = await intentar(async () => (await obtenerObjetivosConRespaldo(token, idUsuario, o.idOs, true, visita)).datos);
       if (obj) objetivosPorOrden.set(o, obj);

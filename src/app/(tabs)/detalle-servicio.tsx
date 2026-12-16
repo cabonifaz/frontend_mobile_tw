@@ -69,9 +69,11 @@ export default function PantallaDetalleServicio() {
   const { datos, cargando, recargando, error, recargar } = useConsulta(
     async (token) => {
       if (!idValido) throw new ErrorApi('Servicio no válido.', 400, 1);
-      const [detalle, checklist, cargos] = await Promise.all([
-        obtenerDetalleServicioConRespaldo(token, usuario?.idUsuario ?? 0, idOs),
-        obtenerChecklistSalidaConRespaldo(token, usuario?.idUsuario ?? 0, idOs),
+      // Primero el detalle: si se entró sin elegir visita, su respuesta dice cuál es y el checklist se pide de esa misma
+      const [[detalle, checklist], cargos] = await Promise.all([
+        obtenerDetalleServicioConRespaldo(token, usuario?.idUsuario ?? 0, idOs).then(
+          async (det) => [det, await obtenerChecklistSalidaConRespaldo(token, usuario?.idUsuario ?? 0, idOs)] as const,
+        ),
         obtenerCatalogo(token, 'CARGO_USUARIO'),
       ]);
       // Traslado en curso: la salida y la ETA vigente (con las demoras ya registradas) salen del contexto de demoras.

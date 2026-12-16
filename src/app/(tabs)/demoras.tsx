@@ -8,6 +8,7 @@ import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { registrarDemoraOEncolar } from '@/api/colaDemoras';
 import { obtenerDemorasConRespaldo, type ResultadoDemora, type TipoDemora, type Ubicacion } from '@/api/ruta';
 import { horaRespaldo } from '@/api/respaldo';
+import { visitaDe } from '@/api/visita';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { CamaraApp } from '@/componentes/CamaraApp';
@@ -77,12 +78,13 @@ export default function PantallaDemoras() {
       obtenerDemorasConRespaldo(token, usuario?.idUsuario ?? 0, idOs),
       obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => undefined), // el cargo del encabezado no debe impedir registrar la demora
     ]);
-    return { contexto: respuesta.datos, sinConexion: respuesta.sinConexion, guardadoEn: respuesta.guardadoEn, cargos };
+    return { contexto: respuesta.datos, sinConexion: respuesta.sinConexion, guardadoEn: respuesta.guardadoEn, cargos, visita: await visitaDe(idOs) };
   }, params.id ?? '');
 
   // Demoras guardadas en el teléfono: ya cuentan en la ETA que se ve, y cuando se envían la pantalla vuelve a leer sus datos
   const cola = useColaDemoras(usuario?.idUsuario);
-  const pendientesOs = cola.pendientes.filter((p) => p.idOs === idOs);
+  // Con programación parcial, solo las de la visita abierta (y las guardadas antes de saber la visita)
+  const pendientesOs = cola.pendientes.filter((p) => p.idOs === idOs && (!p.idProgramacion || !datos?.visita || p.idProgramacion === datos.visita));
   const enviadasVistas = useRef(cola.enviadas);
   useEffect(() => {
     if (cola.enviadas === enviadasVistas.current) return;
