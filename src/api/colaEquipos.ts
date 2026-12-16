@@ -4,7 +4,7 @@ import { INTENTOS_MAXIMOS, clasificarFallo } from '@/utilidades/demoras';
 import { validarAccionLocal, type AccionPendiente } from '@/utilidades/objetivos';
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
-import { llegadaPendiente } from './colaLlegadas';
+import { pendientesLlegadas } from './colaLlegadas';
 import { cambiarEstadoEquipo, type AccionEquipo, type Objetivos } from './ruta';
 
 /**
@@ -152,7 +152,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenAccion
       continue;
     }
     // Sin la llegada registrada en el servidor el back la rechazaría (Hard Stop): se espera a que se envíe la llegada
-    if (!esperandoLlegada.has(p.idOs)) esperandoLlegada.set(p.idOs, !!(await llegadaPendiente(idUsuario, p.idOs)));
+    if (!esperandoLlegada.has(p.idOs)) esperandoLlegada.set(p.idOs, (await pendientesLlegadas(idUsuario)).some((l) => l.idOs === p.idOs));
     if (esperandoLlegada.get(p.idOs)) continue;
 
     try {

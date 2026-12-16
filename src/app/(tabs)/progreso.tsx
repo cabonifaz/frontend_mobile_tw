@@ -5,6 +5,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { depurarProgreso, obtenerInformesPorFirmar } from '@/api/pendientesTecnico';
 import { listarProgreso, quitarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
+import { fijarVisita } from '@/api/visita';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
@@ -86,7 +87,7 @@ export default function PantallaProgreso() {
         </View>
 
         {firmas.map((o) => (
-          <TarjetaFirmas key={o.idOs} o={o} />
+          <TarjetaFirmas key={`${o.idOs}-${o.idProgramacion ?? ''}`} o={o} />
         ))}
 
         {lista !== null && visibles.length === 0 && firmas.length === 0 && (
@@ -133,6 +134,7 @@ export default function PantallaProgreso() {
 /** Los informes de una orden que esperan firma: cada fila abre la firma de ese informe; el botón, la lista completa. */
 function TarjetaFirmas({ o }: { o: OsPorFirmar }) {
   const id = String(o.idOs);
+  const abrir = (destino: Href) => void fijarVisita(o.idOs, o.idProgramacion ?? null).then(() => router.push(destino));
   return (
     <View style={estilos.tarjeta} testID={`por-firmar-${id}`}>
       <Text style={estilos.tipo}>INFORMES POR FIRMAR · {o.informes.length}</Text>
@@ -143,7 +145,7 @@ function TarjetaFirmas({ o }: { o: OsPorFirmar }) {
       {o.informes.map((i) => (
         <Pressable
           key={i.idOsEquipo}
-          onPress={() => router.push({ pathname: '/firma', params: { id, claves: i.clave! } })}
+          onPress={() => abrir({ pathname: '/firma', params: { id, claves: i.clave! } } as unknown as Href)}
           accessibilityRole="button"
           accessibilityLabel={`Firmar el informe ${i.numeroInforme ?? ''}`}
           style={estilos.informe}
@@ -159,7 +161,7 @@ function TarjetaFirmas({ o }: { o: OsPorFirmar }) {
       ))}
       <View style={estilos.acciones}>
         <View style={{ flex: 1 }}>
-          <Boton titulo="Ver lista de informes" onPress={() => router.push({ pathname: '/firma-informes', params: { id } })} />
+          <Boton titulo="Ver lista de informes" onPress={() => abrir({ pathname: '/firma-informes', params: { id } } as unknown as Href)} />
         </View>
       </View>
     </View>

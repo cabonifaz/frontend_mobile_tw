@@ -1,7 +1,9 @@
 import { entorno } from '@/config/entorno';
 import { agregarArchivo } from './archivosLocales';
 import { ErrorApi, solicitar } from './cliente';
-import { conRespaldo, type ConRespaldo } from './respaldo';
+import { type ConRespaldo } from './respaldo';
+import { obtenerDetalleServicio } from './servicios';
+import { conRespaldoDeVisita, conVisita, resolverVisita } from './visita';
 
 /**
  * HU-17 — Firma de informes y constancia de servicio (Técnico de Campo).
@@ -177,22 +179,38 @@ export interface EnlaceFirma {
 
 const ruta = (idOs: number) => `/api/movil/servicios/${encodeURIComponent(String(idOs))}`;
 
-export async function obtenerFirmas(token: string, idOs: number): Promise<Firmas> {
+/**
+ * Firma y constancia van por visita cuando la OS se atiende por visitas, y ahí el back exige `idProgramacion`. Si la app aún no sabe cuál
+ * (se entró sin pasar por la agenda), se lee del detalle del servicio y se repite la petición una vez.
+ */
+async function enVisita<T>(token: string, idOs: number, idProgramacion: number | null | undefined, pedir: (idProgramacion: number | null) => Promise<T>): Promise<T> {
+  const visita = await resolverVisita(idOs, idProgramacion);
+  try {
+    return await pedir(visita);
+  } catch (e) {
+    if (visita !== null || !(e instanceof ErrorApi) || !/indica la visita/i.test(e.message)) throw e;
+    const resuelta = (await obtenerDetalleServicio(token, idOs)).servicio.idProgramacion;
+    if (!resuelta) throw e;
+    return pedir(resuelta);
+  }
+}
+
+export async function obtenerFirmas(token: string, idOs: number, idProgramacion?: number | null): Promise<Firmas> {
   if (entorno.usarMock) return mockFirmas.firmas();
-  return (await solicitar<Firmas>(`${ruta(idOs)}/firma-informes`, { token })).datos!;
+  return enVisita(token, idOs, idProgramacion, async (v) => (await solicitar<Firmas>(conVisita(`${ruta(idOs)}/firma-informes`, v), { token })).datos!);
 }
 
 /** Sin conexión muestra lo último guardado; firmar exige conexión. */
-export async function obtenerFirmasConRespaldo(token: string, idUsuario: number, idOs: number): Promise<ConRespaldo<Firmas>> {
+export async function obtenerFirmasConRespaldo(token: string, idUsuario: number, idOs: number, idProgramacion?: number | null): Promise<ConRespaldo<Firmas>> {
   if (entorno.usarMock) return { datos: await mockFirmas.firmas(), sinConexion: false, guardadoEn: new Date() };
-  return conRespaldo(idUsuario, `firmas.${idOs}`, () => obtenerFirmas(token, idOs));
+  return conRespaldoDeVisita(idUsuario, 'firmas', idOs, idProgramacion, (v) => obtenerFirmas(token, idOs, v), () => null);
 }
 
 /** Resumen ligero; null si no se puede leer (el menú de la orden simplemente no muestra el acceso). */
 export async function obtenerResumenFirmas(token: string, idOs: number): Promise<ResumenFirmas | null> {
   if (entorno.usarMock) return mockFirmas.resumen();
   try {
-    return (await solicitar<ResumenFirmas>(`${ruta(idOs)}/firma-informes/resumen`, { token })).datos ?? null;
+    return await enVisita(token, idOs, undefined, async (v) => (await solicitar<ResumenFirmas>(conVisita(`${ruta(idOs)}/firma-informes/resumen`, v), { token })).datos ?? null);
   } catch (e) {
     if (e instanceof ErrorApi && e.estadoHttp === 401) throw e;
     return null;
@@ -201,12 +219,14 @@ export async function obtenerResumenFirmas(token: string, idOs: number): Promise
 
 export async function firmarResponsable(token: string, idOs: number, clave: string, f: NuevaFirmaResponsable): Promise<{ mensaje: string; firmas: Firmas }> {
   if (entorno.usarMock) return mockFirmas.firmar(clave, f);
-  const r = await solicitar<Firmas>(`${ruta(idOs)}/firma-informes/${encodeURIComponent(clave)}/firma`, {
-    token,
-    metodo: 'POST',
-    cuerpo: { modo: f.modo, trazos: f.trazos ? ({ trazos: f.trazos } satisfies FirmaJson) : undefined, motivo: f.motivo },
-    timeoutMs: 60_000,
-  });
+  const r = await enVisita(token, idOs, undefined, (v) =>
+    solicitar<Firmas>(conVisita(`${ruta(idOs)}/firma-informes/${encodeURIComponent(clave)}/firma`, v), {
+      token,
+      metodo: 'POST',
+      cuerpo: { modo: f.modo, trazos: f.trazos ? ({ trazos: f.trazos } satisfies FirmaJson) : undefined, motivo: f.motivo },
+      timeoutMs: 60_000,
+    }),
+  );
   return { mensaje: r.mensaje, firmas: r.datos! };
 }
 
@@ -215,28 +235,30 @@ export async function firmarResponsableFisico(token: string, idOs: number, clave
   const form = new FormData();
   form.append('nombre', d.nombre.trim());
   await agregarArchivo(form, 'foto', d.fotoUri, 'formato-fisico.jpg', 'image/jpeg');
-  const r = await solicitar<Firmas>(`${ruta(idOs)}/firma-informes/${encodeURIComponent(clave)}/fisico`, { token, metodo: 'POST', cuerpo: form, timeoutMs: 90_000 });
+  const r = await enVisita(token, idOs, undefined, (v) => solicitar<Firmas>(conVisita(`${ruta(idOs)}/firma-informes/${encodeURIComponent(clave)}/fisico`, v), { token, metodo: 'POST', cuerpo: form, timeoutMs: 90_000 }));
   return { mensaje: r.mensaje, firmas: r.datos! };
 }
 
-export async function obtenerConstancia(token: string, idOs: number): Promise<Constancia> {
+export async function obtenerConstancia(token: string, idOs: number, idProgramacion?: number | null): Promise<Constancia> {
   if (entorno.usarMock) return mockFirmas.constancia();
-  return (await solicitar<Constancia>(`${ruta(idOs)}/constancia`, { token })).datos!;
+  return enVisita(token, idOs, idProgramacion, async (v) => (await solicitar<Constancia>(conVisita(`${ruta(idOs)}/constancia`, v), { token })).datos!);
 }
 
 export async function obtenerConstanciaConRespaldo(token: string, idUsuario: number, idOs: number): Promise<ConRespaldo<Constancia>> {
   if (entorno.usarMock) return { datos: await mockFirmas.constancia(), sinConexion: false, guardadoEn: new Date() };
-  return conRespaldo(idUsuario, `constancia.${idOs}`, () => obtenerConstancia(token, idOs));
+  return conRespaldoDeVisita(idUsuario, 'constancia', idOs, undefined, (v) => obtenerConstancia(token, idOs, v), () => null);
 }
 
 export async function firmarConstancia(token: string, idOs: number, d: { trazos: Trazos; nombre: string }): Promise<{ mensaje: string; constancia: Constancia }> {
   if (entorno.usarMock) return mockFirmas.firmarCliente(d.nombre);
-  const r = await solicitar<Constancia>(`${ruta(idOs)}/constancia/firma`, {
-    token,
-    metodo: 'POST',
-    cuerpo: { trazos: { trazos: d.trazos } satisfies FirmaJson, nombre: d.nombre.trim() },
-    timeoutMs: 60_000,
-  });
+  const r = await enVisita(token, idOs, undefined, (v) =>
+    solicitar<Constancia>(conVisita(`${ruta(idOs)}/constancia/firma`, v), {
+      token,
+      metodo: 'POST',
+      cuerpo: { trazos: { trazos: d.trazos } satisfies FirmaJson, nombre: d.nombre.trim() },
+      timeoutMs: 60_000,
+    }),
+  );
   return { mensaje: r.mensaje, constancia: r.datos! };
 }
 
@@ -245,14 +267,14 @@ export async function constanciaFormatoFisico(token: string, idOs: number, d: { 
   const form = new FormData();
   form.append('nombre', d.nombre.trim());
   await agregarArchivo(form, 'foto', d.fotoUri, 'formato-fisico.jpg', 'image/jpeg');
-  const r = await solicitar<Constancia>(`${ruta(idOs)}/constancia/fisico`, { token, metodo: 'POST', cuerpo: form, timeoutMs: 90_000 });
+  const r = await enVisita(token, idOs, undefined, (v) => solicitar<Constancia>(conVisita(`${ruta(idOs)}/constancia/fisico`, v), { token, metodo: 'POST', cuerpo: form, timeoutMs: 90_000 }));
   return { mensaje: r.mensaje, constancia: r.datos! };
 }
 
 /** "Generar constancia": con todo firmado el back cierra el servicio (PDF y, si está activado, correo al cliente). Puede tardar. */
 export async function generarConstancia(token: string, idOs: number): Promise<{ mensaje: string; constancia: Constancia }> {
   if (entorno.usarMock) return mockFirmas.generar();
-  const r = await solicitar<Constancia>(`${ruta(idOs)}/constancia/generar`, { token, metodo: 'POST', timeoutMs: 90_000 });
+  const r = await enVisita(token, idOs, undefined, (v) => solicitar<Constancia>(conVisita(`${ruta(idOs)}/constancia/generar`, v), { token, metodo: 'POST', timeoutMs: 90_000 }));
   return { mensaje: r.mensaje, constancia: r.datos! };
 }
 
@@ -373,5 +395,5 @@ export async function obtenerEnlaceFirma(token: string, idOs: number, clave?: st
     return { url: 'https://ejemplo.invalid/firma/demostracion', qrPng: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', venceEn: null, numeroOs: 'OS-000845' };
   }
   const destino = clave ? `firma-informes/${encodeURIComponent(clave)}/enlace` : 'constancia/enlace';
-  return (await solicitar<EnlaceFirma>(`${ruta(idOs)}/${destino}`, { token, metodo: 'POST' })).datos!;
+  return enVisita(token, idOs, undefined, async (v) => (await solicitar<EnlaceFirma>(conVisita(`${ruta(idOs)}/${destino}`, v), { token, metodo: 'POST' })).datos!);
 }

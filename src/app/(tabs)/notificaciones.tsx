@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { fijarVisita } from '@/api/visita';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import {
   marcarNotificacionLeida,
@@ -151,8 +152,10 @@ export default function PantallaNotificaciones() {
     });
     void Promise.all(sinLeerEnVista.map((n) => marcarNotificacionLeida(token, n.id).catch(() => undefined)));
   };
-  const abrir = (n: Notificacion, destino: DestinoNotificacion) => {
+  const abrir = async (n: Notificacion, destino: DestinoNotificacion) => {
     marcarLeida(n);
+    // El aviso es de la OS: se suelta la visita que estuviera abierta y el servidor elige la que corresponde
+    if (destino.idOs && ['servicio', 'llegada', 'equipos'].includes(destino.pantalla)) await fijarVisita(destino.idOs, null);
     if (destino.pantalla === 'servicio' && destino.idOs) router.push({ pathname: '/detalle-servicio', params: { id: String(destino.idOs) } });
     else if (destino.pantalla === 'aprobacion' && destino.idOs) router.push({ pathname: '/aprobacion-salida', params: { id: String(destino.idOs) } });
     else if (destino.pantalla === 'aprobacion_llegada' && destino.idOs) router.push({ pathname: '/aprobacion-llegada', params: { id: String(destino.idOs) } });

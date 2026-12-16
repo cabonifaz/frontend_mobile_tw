@@ -42,19 +42,24 @@ export function textoGuardado(iso: string, ahora: Date = new Date()): string {
   return `${lima.slice(8, 10)}/${lima.slice(5, 7)} ${hora}`;
 }
 
-/** Ids de los avances de una orden que ya no tienen nada pendiente: su equipo se completó o el objetivo ya no existe (cambió de equipo). */
-export function progresoTerminado(avances: Progreso[], objetivos: Pick<ObjetivoEquipo, 'idOsEquipo' | 'estado'>[]): string[] {
+/**
+ * Ids de los avances de una orden que ya no tienen nada pendiente: su equipo se completó o el objetivo ya no existe (cambió de equipo).
+ * `listaCompleta` = false cuando `objetivos` es solo una visita de la OS: entonces un equipo ausente se conserva.
+ */
+export function progresoTerminado(avances: Progreso[], objetivos: Pick<ObjetivoEquipo, 'idOsEquipo' | 'estado'>[], listaCompleta = true): string[] {
   if (objetivos.length === 0) return [];
   return avances
     .filter((p) => {
       const o = objetivos.find((x) => x.idOsEquipo === Number(p.params.equipo));
-      return !o || o.estado === 'completado';
+      return o ? o.estado === 'completado' : listaCompleta;
     })
     .map((p) => p.id);
 }
 
 export interface OsPorFirmar {
   idOs: number;
+  /** Visita de esos informes (programación parcial); null = la OS completa. */
+  idProgramacion?: number | null;
   numeroOs: string;
   cliente: string | null;
   informes: InformeFirma[];

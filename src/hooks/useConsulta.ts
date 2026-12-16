@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ErrorApi } from '@/api/cliente';
+import { suscribirVisita, versionVisita } from '@/api/visita';
 import { useSesion } from '@/sesion/SesionContext';
 
 /**
@@ -27,7 +28,9 @@ export function useConsulta<T>(consulta: (token: string) => Promise<T>, clave: s
     consultaRef.current = consulta;
   });
 
-  const idConsulta = `${token ?? ''}|${clave}`;
+  // Abrir otra visita de la misma OS no cambia el id de la ruta: la versión hace que se vuelva a consultar.
+  const visita = useSyncExternalStore(suscribirVisita, versionVisita, versionVisita);
+  const idConsulta = `${token ?? ''}|${visita}|${clave}`;
 
   useEffect(() => {
     if (!token) return;

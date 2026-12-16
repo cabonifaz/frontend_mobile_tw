@@ -20,8 +20,9 @@ export async function depurarProgreso(token: string, idUsuario: number): Promise
   const servicios = (await listarProgreso(idUsuario)).filter((p) => p.tipo === 'servicio');
   for (const idOs of new Set(servicios.map((p) => Number(p.params.id)))) {
     try {
-      const { equipos } = await obtenerObjetivos(token, idOs);
-      for (const id of progresoTerminado(servicios.filter((p) => Number(p.params.id) === idOs), equipos)) await quitarProgreso(idUsuario, id);
+      const { resumen, equipos } = await obtenerObjetivos(token, idOs);
+      // Por visitas la lista es solo la de una visita: que un equipo no esté en ella no significa que ya no exista
+      for (const id of progresoTerminado(servicios.filter((p) => Number(p.params.id) === idOs), equipos, !resumen.idProgramacion)) await quitarProgreso(idUsuario, id);
     } catch {
       // Sin señal o la orden ya no responde: el avance se queda como está
     }
@@ -34,8 +35,11 @@ export async function obtenerInformesPorFirmar(token: string, idUsuario: number)
   const conInformes = servicios.filter((s) => s.objetivosCompletados > 0 || s.pendienteConformidad).slice(0, MAXIMO_ORDENES);
   const lista = await Promise.all(
     conInformes.map((s) =>
-      obtenerFirmasConRespaldo(token, idUsuario, s.idOs).then(
-        (r) => informesPorFirmar(r.datos),
+      obtenerFirmasConRespaldo(token, idUsuario, s.idOs, s.idProgramacion ?? null).then(
+        (r): OsPorFirmar | null => {
+          const os = informesPorFirmar(r.datos);
+          return os && { ...os, idProgramacion: s.idProgramacion ?? null };
+        },
         () => null,
       ),
     ),

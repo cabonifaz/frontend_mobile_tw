@@ -3,6 +3,7 @@ import { solicitar, type EnvioDiferido } from './cliente';
 import { objetivosConLlegadaLocal } from './estadoLocal';
 import { entorno } from '@/config/entorno';
 import { mockRuta } from './mockRuta';
+import { adoptarVisita, conRespaldoDeVisita, conVisita, resolverVisita, visitaDe } from './visita';
 import { conRespaldo, type ConRespaldo } from './respaldo';
 
 /**
@@ -172,6 +173,8 @@ export interface LlegadaRegistrada {
 }
 
 export interface Llegada {
+  /** Visita a la que se refiere (programación parcial); null = la OS completa. */
+  idProgramacion?: number | null;
   idOs: number;
   numeroOs: string;
   estadoOs: string;
@@ -215,9 +218,11 @@ export interface ValidacionLlegada {
   mensaje: string;
 }
 
-export async function obtenerLlegada(token: string, idOs: number): Promise<Llegada> {
+export async function obtenerLlegada(token: string, idOs: number, idProgramacion?: number | null): Promise<Llegada> {
   if (entorno.usarMock) return mockRuta.llegada(idOs);
-  return (await solicitar<Llegada>(`${ruta(idOs)}/llegada`, { token })).datos!;
+  const datos = (await solicitar<Llegada>(conVisita(`${ruta(idOs)}/llegada`, await resolverVisita(idOs, idProgramacion)), { token })).datos!;
+  if (idProgramacion === undefined) await adoptarVisita(idOs, datos.idProgramacion);
+  return datos;
 }
 
 export async function validarLlegada(token: string, idOs: number, u: Ubicacion): Promise<ValidacionLlegada> {
@@ -243,9 +248,9 @@ export async function solicitarLlegadaForzada(token: string, idOs: number, u: Ub
  * Igual que `obtenerLlegada`, pero sin conexión devuelve lo último guardado en el teléfono (la planta esperada, el radio y la precisión máxima)
  * para poder validar y confirmar la llegada igual: se envía sola cuando vuelva la señal.
  */
-export async function obtenerLlegadaConRespaldo(token: string, idUsuario: number, idOs: number): Promise<ConRespaldo<Llegada>> {
+export async function obtenerLlegadaConRespaldo(token: string, idUsuario: number, idOs: number, idProgramacion?: number | null): Promise<ConRespaldo<Llegada>> {
   if (entorno.usarMock) return { datos: await mockRuta.llegada(idOs), sinConexion: false, guardadoEn: new Date() };
-  return conRespaldo(idUsuario, `llegada.${idOs}`, () => obtenerLlegada(token, idOs));
+  return conRespaldoDeVisita(idUsuario, 'llegada', idOs, idProgramacion, (v) => obtenerLlegada(token, idOs, v), (d) => d.idProgramacion);
 }
 
 /**
@@ -258,9 +263,10 @@ export async function registrarLlegada(
   u: Ubicacion,
   capturadoEn: string,
   diferido?: EnvioDiferido,
+  idProgramacion?: number | null,
 ): Promise<{ mensaje: string; datos: ResultadoLlegada | null }> {
   if (entorno.usarMock) return mockRuta.registrarLlegada(idOs);
-  const r = await solicitar<ResultadoLlegada>(`${ruta(idOs)}/llegada`, { token, metodo: 'POST', cuerpo: { ...u, capturadoEn }, diferido });
+  const r = await solicitar<ResultadoLlegada>(conVisita(`${ruta(idOs)}/llegada`, await resolverVisita(idOs, idProgramacion)), { token, metodo: 'POST', cuerpo: { ...u, capturadoEn }, diferido });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
 
@@ -316,6 +322,8 @@ export interface ObjetivoEquipo {
 
 export interface Objetivos {
   resumen: {
+    /** Visita de estos objetivos (programación parcial); null = la OS completa. */
+    idProgramacion?: number | null;
     idOs: number;
     numeroOs: string;
     estadoOs: string;
@@ -332,27 +340,29 @@ export interface Objetivos {
   equipos: ObjetivoEquipo[];
 }
 
-export async function obtenerObjetivos(token: string, idOs: number, buscar = '', previo = false): Promise<Objetivos> {
+export async function obtenerObjetivos(token: string, idOs: number, buscar = '', previo = false, idProgramacion?: number | null): Promise<Objetivos> {
   if (entorno.usarMock) return mockRuta.objetivos(idOs, buscar);
   const partes = [buscar.trim() ? `buscar=${encodeURIComponent(buscar.trim().slice(0, 100))}` : '', previo ? 'previo=true' : ''].filter(Boolean);
   const q = partes.length > 0 ? `?${partes.join('&')}` : '';
-  return (await solicitar<Objetivos>(`${ruta(idOs)}/objetivos${q}`, { token })).datos!;
+  const datos = (await solicitar<Objetivos>(conVisita(`${ruta(idOs)}/objetivos${q}`, await resolverVisita(idOs, idProgramacion)), { token })).datos!;
+  if (idProgramacion === undefined) await adoptarVisita(idOs, datos.resumen.idProgramacion);
+  return datos;
 }
 
 /**
  * Igual que `obtenerObjetivos` (sin búsqueda), pero sin conexión devuelve la última lista guardada en el teléfono para poder seguir
  * iniciando, pausando y reanudando equipos: las acciones se guardan y se envían solas al volver la señal (`api/colaEquipos.ts`).
  */
-export async function obtenerObjetivosConRespaldo(token: string, idUsuario: number, idOs: number, previo = false): Promise<ConRespaldo<Objetivos>> {
+export async function obtenerObjetivosConRespaldo(token: string, idUsuario: number, idOs: number, previo = false, idProgramacion?: number | null): Promise<ConRespaldo<Objetivos>> {
   if (entorno.usarMock) return { datos: await mockRuta.objetivos(idOs, ''), sinConexion: false, guardadoEn: new Date() };
-  const r = await conRespaldo(idUsuario, `objetivos.${idOs}`, () => obtenerObjetivos(token, idOs, '', previo));
+  const r = await conRespaldoDeVisita(idUsuario, 'objetivos', idOs, idProgramacion, (v) => obtenerObjetivos(token, idOs, '', previo, v), (d) => d.resumen.idProgramacion);
   // Sin señal, lo descargado antes de la llegada se muestra con la llegada guardada en el teléfono (botones habilitados)
   return r.sinConexion ? { ...r, datos: await objetivosConLlegadaLocal(idUsuario, r.datos) } : r;
 }
 
 export async function buscarEquipoPorQr(token: string, idOs: number, contenido: string): Promise<ObjetivoEquipo> {
   if (entorno.usarMock) return mockRuta.qr(idOs, contenido);
-  return (await solicitar<ObjetivoEquipo>(`${ruta(idOs)}/equipos/qr?codigo=${encodeURIComponent(contenido.slice(0, 300))}`, { token })).datos!;
+  return (await solicitar<ObjetivoEquipo>(conVisita(`${ruta(idOs)}/equipos/qr?codigo=${encodeURIComponent(contenido.slice(0, 300))}`, await visitaDe(idOs)), { token })).datos!;
 }
 
 export type AccionEquipo = 'iniciar' | 'pausar' | 'reanudar';
@@ -438,6 +448,6 @@ export async function registrarEquipoNuevo(token: string, idOs: number, e: Nuevo
   form.append('idSuministro', String(e.idSuministro));
   form.append('ubicacion', e.ubicacion.trim());
   await agregarArchivo(form, 'foto', e.fotoUri, 'placa.jpg', 'image/jpeg');
-  const r = await solicitar<ResultadoEquipoNuevo>(`${ruta(idOs)}/equipos/nuevo`, { token, metodo: 'POST', cuerpo: form });
+  const r = await solicitar<ResultadoEquipoNuevo>(conVisita(`${ruta(idOs)}/equipos/nuevo`, await visitaDe(idOs)), { token, metodo: 'POST', cuerpo: form });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }

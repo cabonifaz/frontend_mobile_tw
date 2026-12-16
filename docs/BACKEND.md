@@ -481,3 +481,13 @@ La firma del cliente en la constancia sigue cubriendo los informes que estén pe
 
 Sin endpoints nuevos (`api/pendientesTecnico.ts`). Al entrar (menú y lista) se consulta `servicios/{idOs}/objetivos` por cada orden con avances guardados y se quitan los
 equipos completados o que ya no son un objetivo. «Informes por firmar» usa la agenda (`servicios`) y `servicios/{idOs}/firma-informes` de las órdenes con informes (máx. 10).
+
+## Programación parcial (una OS atendida en varias visitas)
+
+El back entrega la agenda (`GET api/movil/servicios`) con **una fila por visita** (`idProgramacion`, `codigoProgramacion`, `nVisita`, `totalVisitas`); en una OS que se atiende entera esos campos llegan en null y nada cambia.
+
+- **Visita abierta**: la app recuerda por OS la fila que el técnico tocó (`src/api/visita.ts`). Desde el menú (próximo servicio) o una notificación se suelta, el back elige la visita (hoy → la próxima → la última) y la app adopta la que venga en la respuesta.
+- **Endpoints que reciben `?idProgramacion=`**: detalle, `iniciar-traslado`, `llegada` (GET y POST), `objetivos`, `equipos/qr`, `equipos/nuevo` (POST), `ingresos/agregar`, todo `firma-informes/*` y todo `constancia/*` (incluidos los enlaces de firma). Lo agrega la capa de API: las pantallas siguen trabajando con el `idOs`.
+- **Firma y constancia exigen la visita** en una OS por visitas. Si la app aún no la conoce y el back responde «indica la visita», lee el detalle y repite la petición una vez.
+- **Sin conexión**: detalle, llegada, objetivos, firmas y constancia se guardan por visita (`<clave>.<idOs>.v<idProgramacion>`). Una llegada en cola guarda la visita en la que se confirmó y se envía a esa.
+- **Descarga del día**: baja cada visita de la agenda con su `idProgramacion`, sin cambiar la visita que el técnico tiene abierta.

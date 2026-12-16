@@ -93,6 +93,14 @@ export function TarjetaServicio({ servicio: s, onVerDetalle }: Props) {
         <Ionicons name="calendar-outline" size={15} color={colores.textoSecundario} />
         <Text style={estilos.fechaTexto}>{fechaHoraAgenda(s.fechaEjecucion, s.horaInicio, s.horaFin)}</Text>
       </View>
+      {!!s.idProgramacion && (
+        <View style={estilos.fecha} testID={`visita-${s.idProgramacion}`}>
+          <Ionicons name="layers-outline" size={15} color={colores.primario} />
+          <Text style={[estilos.fechaTexto, { color: colores.primario, fontWeight: '700' }]}>
+            {[s.numeroOs, s.nVisita ? `Visita ${s.nVisita}${s.totalVisitas ? ` de ${s.totalVisitas}` : ''}` : 'Visita', s.codigoProgramacion].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+      )}
 
       {pendiente && (
         <Pressable

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
+import { fijarVisita } from '@/api/visita';
 import { obtenerServiciosProgramadosConRespaldo, type FiltroServicios, type ServicioProgramado } from '@/api/servicios';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
@@ -90,7 +91,9 @@ export default function PantallaServiciosProgramados() {
   const cantidadDe = (id: FiltroServicios) =>
     id === 'todos' ? contadores.todos : id === 'hoy' ? contadores.hoy : id === 'pendientes' ? contadores.pendientes : contadores.enCurso;
 
-  function verDetalle(s: ServicioProgramado) {
+  async function verDetalle(s: ServicioProgramado) {
+    // Cada fila de una OS por visitas es una visita distinta: la app trabaja sobre la que se toca
+    await fijarVisita(s.idOs, s.idProgramacion ?? null);
     router.push({ pathname: '/detalle-servicio', params: { id: String(s.idOs) } });
   }
 
@@ -179,7 +182,7 @@ export default function PantallaServiciosProgramados() {
         ) : (
           <View style={{ gap: 16 }}>
             {servicios.map((s) => (
-              <TarjetaServicio key={s.idOs} servicio={s} onVerDetalle={() => verDetalle(s)} />
+              <TarjetaServicio key={`${s.idOs}-${s.idProgramacion ?? ''}`} servicio={s} onVerDetalle={() => void verDetalle(s)} />
             ))}
             {filtro === 'pendientes' && (
               <View style={estilos.nota} testID="nota-pendientes">

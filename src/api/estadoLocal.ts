@@ -25,7 +25,7 @@ const botones = (e: ObjetivoEquipo): ObjetivoEquipo => ({
 /** La lista de objetivos descargada antes de la llegada, con la llegada guardada en el teléfono: los botones de iniciar, pausar y reanudar quedan habilitados. */
 export async function objetivosConLlegadaLocal(idUsuario: number, o: Objetivos): Promise<Objetivos> {
   if (o.resumen.llegadaRegistrada) return o;
-  const llegada = await llegadaPendiente(idUsuario, o.resumen.idOs);
+  const llegada = await llegadaPendiente(idUsuario, o.resumen.idOs, o.resumen.idProgramacion ?? null);
   if (!llegada) return o;
   return {
     ...o,

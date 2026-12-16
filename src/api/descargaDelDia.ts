@@ -62,7 +62,7 @@ export function sumarDias(fecha: string, dias: number): string {
 
 /** Resumen de las órdenes que se descargan: si cambia (nueva orden, otra fecha u hora, otro estado, otros objetivos) hay que volver a descargar. */
 export function firmaDeAgenda(ordenes: readonly ServicioProgramado[]): string {
-  return ordenes.map((o) => `${o.idOs}:${o.fechaEjecucion ?? ''}:${o.horaInicio ?? ''}:${o.estadoOs}:${o.objetivosTotal}`).join('|');
+  return ordenes.map((o) => `${o.idOs}:${o.idProgramacion ?? ''}:${o.fechaEjecucion ?? ''}:${o.horaInicio ?? ''}:${o.estadoOs}:${o.objetivosTotal}`).join('|');
 }
 
 const escuchas = new Set<() => void>();
@@ -184,22 +184,24 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
     });
 
     // 3 · Cada orden de hoy o en curso: detalle y checklist (formatos, contactos), llegada, demoras y objetivos
-    const objetivosPorOrden = new Map<number, Objetivos>();
+    // Con programación parcial la agenda trae una fila por visita: cada una se pide con su idProgramacion (sin tocar la visita que el técnico tiene abierta)
+    const objetivosPorOrden = new Map<ServicioProgramado, Objetivos>();
     await enLotes(ordenes, PARALELO, async (o) => {
-      await intentar(() => obtenerDetalleServicioConRespaldo(token, idUsuario, o.idOs));
+      const visita = o.idProgramacion ?? null;
+      await intentar(() => obtenerDetalleServicioConRespaldo(token, idUsuario, o.idOs, visita));
       await intentar(() => obtenerChecklistSalidaConRespaldo(token, idUsuario, o.idOs));
-      await intentar(() => obtenerLlegadaConRespaldo(token, idUsuario, o.idOs));
+      await intentar(() => obtenerLlegadaConRespaldo(token, idUsuario, o.idOs, visita));
       await intentar(() => obtenerDemorasConRespaldo(token, idUsuario, o.idOs));
       await intentar(() => obtenerOpcionesEquipoNuevoConRespaldo(token, idUsuario, o.idOs));
-      const obj = await intentar(async () => (await obtenerObjetivosConRespaldo(token, idUsuario, o.idOs, true)).datos);
-      if (obj) objetivosPorOrden.set(o.idOs, obj);
+      const obj = await intentar(async () => (await obtenerObjetivosConRespaldo(token, idUsuario, o.idOs, true, visita)).datos);
+      if (obj) objetivosPorOrden.set(o, obj);
     });
 
     // 4 · Cada equipo de esas órdenes (hasta el tope): trabajo, ensayos, cabecera del informe, evidencias y correlativo reservado
     const equipos: { idOs: number; idOsEquipo: number }[] = [];
     for (const o of ordenes) {
-      for (const eq of objetivosPorOrden.get(o.idOs)?.equipos ?? []) {
-        if (equipos.length < TOPE_EQUIPOS && !eq.bloqueado) equipos.push({ idOs: o.idOs, idOsEquipo: eq.idOsEquipo });
+      for (const eq of objetivosPorOrden.get(o)?.equipos ?? []) {
+        if (equipos.length < TOPE_EQUIPOS && !eq.bloqueado && !equipos.some((x) => x.idOsEquipo === eq.idOsEquipo)) equipos.push({ idOs: o.idOs, idOsEquipo: eq.idOsEquipo });
       }
     }
     await enLotes(equipos, PARALELO, async (e) => {

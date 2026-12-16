@@ -1,6 +1,7 @@
 import { entorno } from '@/config/entorno';
 import { ErrorApi, solicitar } from './cliente';
 import { mockPresalida, mockServicios } from './mock';
+import { adoptarVisita, conRespaldoDeVisita, conVisita, resolverVisita, visitaDe } from './visita';
 import { conRespaldo, leerRespaldo } from './respaldo';
 
 /**
@@ -48,6 +49,11 @@ export interface ServicioProgramado {
   tipoServicio?: string | null;
   /** Equipo de trabajo: técnico principal + apoyo. */
   numeroTecnicos?: number;
+  // Programación parcial: en una OS que se atiende por visitas llega una fila por visita; en el resto, null.
+  idProgramacion?: number | null;
+  codigoProgramacion?: string | null;
+  nVisita?: number | null;
+  totalVisitas?: number | null;
 }
 
 export async function obtenerServiciosProgramados(
@@ -99,6 +105,8 @@ export async function obtenerServiciosProgramadosConRespaldo(token: string, idUs
  */
 export interface ServicioDetalle {
   idOs: number;
+  /** Visita que se muestra (programación parcial); null = la OS completa. */
+  idProgramacion?: number | null;
   numeroOs: string;
   numeroRq: string | null;
   numeroOm: string | null;
@@ -294,9 +302,10 @@ export interface ResultadoChecklist {
 
 const rutaServicio = (idOs: number) => `/api/movil/servicios/${encodeURIComponent(String(idOs))}`;
 
-export async function obtenerDetalleServicio(token: string, idOs: number): Promise<DetalleServicio> {
+export async function obtenerDetalleServicio(token: string, idOs: number, idProgramacion?: number | null): Promise<DetalleServicio> {
   if (entorno.usarMock) return mockPresalida.detalle(idOs);
-  const r = await solicitar<DetalleServicio>(rutaServicio(idOs), { token });
+  const r = await solicitar<DetalleServicio>(conVisita(rutaServicio(idOs), await resolverVisita(idOs, idProgramacion)), { token });
+  if (idProgramacion === undefined) await adoptarVisita(idOs, r.datos?.servicio.idProgramacion);
   return r.datos!;
 }
 
@@ -307,9 +316,9 @@ export async function obtenerChecklistSalida(token: string, idOs: number): Promi
 }
 
 /** HU-18: el detalle del servicio (cliente, contactos, equipos, documentos…) también se ve sin conexión con lo último guardado. */
-export async function obtenerDetalleServicioConRespaldo(token: string, idUsuario: number, idOs: number): Promise<DetalleServicio> {
+export async function obtenerDetalleServicioConRespaldo(token: string, idUsuario: number, idOs: number, idProgramacion?: number | null): Promise<DetalleServicio> {
   if (entorno.usarMock) return obtenerDetalleServicio(token, idOs);
-  return (await conRespaldo(idUsuario, `servicio.detalle.${idOs}`, () => obtenerDetalleServicio(token, idOs))).datos;
+  return (await conRespaldoDeVisita(idUsuario, 'servicio.detalle', idOs, idProgramacion, (v) => obtenerDetalleServicio(token, idOs, v), (d) => d.servicio.idProgramacion)).datos;
 }
 
 /** HU-18: el checklist de pre-salida (los formatos del servicio) también se ve sin conexión con lo último guardado; marcarlo sí exige conexión. */
@@ -345,6 +354,6 @@ export async function solicitarAutorizacionSalida(token: string, idOs: number, m
 
 export async function iniciarTraslado(token: string, idOs: number): Promise<ResultadoChecklist> {
   if (entorno.usarMock) return mockPresalida.iniciar(idOs);
-  const r = await solicitar<ChecklistSalida>(`${rutaServicio(idOs)}/iniciar-traslado`, { token, metodo: 'POST' });
+  const r = await solicitar<ChecklistSalida>(conVisita(`${rutaServicio(idOs)}/iniciar-traslado`, await visitaDe(idOs)), { token, metodo: 'POST' });
   return { mensaje: r.mensaje, checklist: r.datos ?? null };
 }

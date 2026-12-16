@@ -53,7 +53,10 @@ export default function PantallaIngresoEquipo() {
   // OS programadas
   const { datos: servicios, cargando: cargandoOs } = useConsulta((t) => obtenerServiciosProgramados(t, 'todos', ''), 'ingreso-os');
   const lista: ServicioProgramado[] = useMemo(
-    () => [...(servicios ?? [])].sort((a, b) => Number(b.estadoOs === 'en_ejecucion') - Number(a.estadoOs === 'en_ejecucion') || (a.fechaEjecucion ?? '').localeCompare(b.fechaEjecucion ?? '')),
+    // Una OS por visitas trae una fila por visita: aquí se elige la OS, una vez
+    () => [...(servicios ?? [])]
+      .sort((a, b) => Number(b.estadoOs === 'en_ejecucion') - Number(a.estadoOs === 'en_ejecucion') || (a.fechaEjecucion ?? '').localeCompare(b.fechaEjecucion ?? ''))
+      .filter((s, i, todas) => todas.findIndex((x) => x.idOs === s.idOs) === i),
     [servicios],
   );
   // Sin elegir otra, la OS en ejecución (o la primera)

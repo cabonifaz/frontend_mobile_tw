@@ -8,6 +8,7 @@ import { depurarProgreso } from '@/api/pendientesTecnico';
 import { listarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
 import { Boton } from '@/componentes/Boton';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
+import { fijarVisita } from '@/api/visita';
 import { obtenerResumenMenu } from '@/api/menu';
 import { conRespaldo, horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
@@ -184,7 +185,7 @@ function MenuCampo() {
             servicio={resumen?.proximoServicio ?? null}
             onPress={() =>
               resumen?.proximoServicio
-                ? router.push({ pathname: '/detalle-servicio', params: { id: String(resumen.proximoServicio.idOs) } })
+                ? void fijarVisita(resumen.proximoServicio.idOs, null).then(() => router.push({ pathname: '/detalle-servicio', params: { id: String(resumen.proximoServicio!.idOs) } }))
                 : router.push('/servicios-programados')
             }
           />

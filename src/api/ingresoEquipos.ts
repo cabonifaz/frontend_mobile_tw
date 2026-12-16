@@ -1,4 +1,5 @@
 import { entorno } from '@/config/entorno';
+import { conVisita, visitaDe } from './visita';
 import type { EstadoIngreso } from '@/utilidades/ingresoEquipos';
 import { agregarArchivo } from './archivosLocales';
 import { solicitar } from './cliente';
@@ -60,7 +61,7 @@ export interface EquipoAgregado {
  */
 export async function agregarEquipoExistente(token: string, idOs: number, codigo: string, idOsEquipoObjetivo?: number): Promise<EquipoAgregado> {
   if (entorno.usarMock) throw new Error('El código no corresponde a ningún equipo registrado de este cliente. Regístralo como equipo nuevo (NEW).');
-  const r = await solicitar<EquipoAgregado>(`${ruta(idOs)}/agregar?codigo=${encodeURIComponent(codigo.slice(0, 300))}${idOsEquipoObjetivo ? `&objetivo=${idOsEquipoObjetivo}` : ''}`, { token, metodo: 'POST' });
+  const r = await solicitar<EquipoAgregado>(conVisita(`${ruta(idOs)}/agregar?codigo=${encodeURIComponent(codigo.slice(0, 300))}${idOsEquipoObjetivo ? `&objetivo=${idOsEquipoObjetivo}` : ''}`, await visitaDe(idOs)), { token, metodo: 'POST' });
   return { ...r.datos!, mensaje: r.mensaje };
 }
 
@@ -70,7 +71,7 @@ export async function agregarEquipoExistente(token: string, idOs: number, codigo
  */
 export async function verificarEquipoExistente(token: string, idOs: number, codigo: string, idOsEquipoObjetivo?: number): Promise<EquipoAgregado> {
   if (entorno.usarMock) throw new Error('El código no corresponde a ningún equipo registrado de este cliente. Regístralo como equipo nuevo (NEW).');
-  const r = await solicitar<EquipoAgregado>(`${ruta(idOs)}/agregar?codigo=${encodeURIComponent(codigo.slice(0, 300))}&verificar=true${idOsEquipoObjetivo ? `&objetivo=${idOsEquipoObjetivo}` : ''}`, { token, metodo: 'POST' });
+  const r = await solicitar<EquipoAgregado>(conVisita(`${ruta(idOs)}/agregar?codigo=${encodeURIComponent(codigo.slice(0, 300))}&verificar=true${idOsEquipoObjetivo ? `&objetivo=${idOsEquipoObjetivo}` : ''}`, await visitaDe(idOs)), { token, metodo: 'POST' });
   return r.datos!;
 }
 

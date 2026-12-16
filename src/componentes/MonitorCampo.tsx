@@ -94,7 +94,7 @@ export function MonitorCampo() {
       try {
         if (Date.now() - servicios.current.en > LISTA_VIGENTE_MS) {
           const lista = await obtenerServiciosProgramados(token, 'todos', '');
-          servicios.current = { ids: lista.filter((s) => ESTADOS_EN_CURSO.includes(s.estadoOs)).map((s) => s.idOs), en: Date.now() };
+          servicios.current = { ids: [...new Set(lista.filter((s) => ESTADOS_EN_CURSO.includes(s.estadoOs)).map((s) => s.idOs))], en: Date.now() };
         }
         ultimoLatido.current = Date.now();
         for (const idOs of servicios.current.ids) await enviarUbicacion(token, idOs, pos.u, pos.extras).catch(() => undefined);
