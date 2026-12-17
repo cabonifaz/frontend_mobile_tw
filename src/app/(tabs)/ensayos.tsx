@@ -14,6 +14,7 @@ import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { LecturaInformeTarjeta } from '@/componentes/LecturaInformeTarjeta';
 import { ensayosPropuestos, type ContenidoInformeFisico, type Medicion } from '@/api/informeFisico';
 import { confirmar } from '@/utilidades/dialogos';
+import { obtenerCabeceraInformeConRespaldo, type GuardarCabecera } from '@/api/informe';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useTrabajoPendiente } from '@/hooks/useTrabajoPendiente';
@@ -87,12 +88,26 @@ export default function PantallaEnsayos() {
       obtenerEnsayosConRespaldo(token, usuario?.idUsuario ?? 0, idOs, idOsEquipo),
       obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => undefined),
     ]);
-    return { ensayos: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
+    // Sin lecturas todavía: la forma de plato puede venir elegida desde Detalle Serv. (determinadora de humedad)
+    const sinLecturas = !r.datos.cabecera.finalizado && r.datos.pesaje.length === 0 && r.datos.excentricidad.length === 0;
+    const formato = sinLecturas
+      ? await obtenerCabeceraInformeConRespaldo(token, usuario?.idUsuario ?? 0, idOs, idOsEquipo).then((x) => x.datos.detalle.formato ?? null, () => null)
+      : null;
+    return { ensayos: r.datos, sinLecturas, formato, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
   }, `${params.id ?? ''}|${params.equipo ?? ''}|${enviadas}`);
   const cargando = cargandoServidor || !cargado;
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
-  const ensayos = useMemo(() => reemplazo?.ensayos ?? (datos?.ensayos ? ensayosConPendientes(datos.ensayos, pendientes) : null), [reemplazo, datos, pendientes]);
+  const ensayos = useMemo(() => {
+    if (reemplazo) return reemplazo.ensayos;
+    if (!datos?.ensayos) return null;
+    const base = ensayosConPendientes(datos.ensayos, pendientes);
+    if (!datos.sinLecturas || pendienteDe(pendientes, 'ensayos')) return base;
+    // Lo elegido en la cabecera sin enviar manda sobre lo del servidor
+    const cabPendiente = pendienteDe(pendientes, 'cabecera')?.cuerpo as GuardarCabecera | undefined;
+    const f = cabPendiente?.detalle?.formato ?? datos.formato;
+    return f?.tipo === 'determinadora' && f.formaPlato ? { ...base, cabecera: { ...base.cabecera, formaPlato: f.formaPlato } } : base;
+  }, [reemplazo, datos, pendientes]);
   const enTelefono = pendienteDe(pendientes, 'ensayos') !== null;
   const c = ensayos?.cabecera;
 

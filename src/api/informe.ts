@@ -4,6 +4,7 @@ import { agregarArchivo } from './archivosLocales';
 import { solicitar, type EnvioDiferido } from './cliente';
 import { equipoEnEjecucionLocal } from './estadoLocal';
 import { conRespaldo, type ConRespaldo } from './respaldo';
+import type { FormatoEquipo } from '@/utilidades/formatoEquipo';
 import type { Ubicacion } from './ruta';
 
 /**
@@ -82,6 +83,8 @@ export interface DetalleServicio {
   sumatoriaHasta: number | null;
   comparacionHasta: number | null;
   anillosFijacion: boolean | null;
+  /** Lo propio del tipo de equipo en el informe de mantenimiento. Null o ausente = aún no se guardó. */
+  formato?: FormatoEquipo | null;
   /** Ya se guardó alguna vez (Detalle Serv. cuenta como completo). */
   guardado: boolean;
   checklist: PasoChecklist[];
@@ -189,7 +192,7 @@ export interface CuerpoFalla {
 
 export interface GuardarCabecera {
   datos?: { responsableNombre: string | null; responsableCargo: string | null; responsableTelefono: string | null };
-  detalle?: { tipoEquipo: string | null; celdas: number[]; sumatoriaHasta: number | null; comparacionHasta: number | null; anillosFijacion: boolean | null; checks: string[] };
+  detalle?: { tipoEquipo: string | null; celdas: number[]; sumatoriaHasta: number | null; comparacionHasta: number | null; anillosFijacion: boolean | null; checks: string[]; formato?: FormatoEquipo };
   recomendaciones?: { titulo: string; descripcion?: string | null; prioridad?: Prioridad }[];
   sinRecomendaciones?: boolean;
   fallas?: CuerpoFalla[];

@@ -158,6 +158,7 @@ export function cabeceraConPendientes(base: CabeceraInforme, pendientes: readonl
         sumatoriaHasta: p.detalle.sumatoriaHasta,
         comparacionHasta: p.detalle.comparacionHasta,
         anillosFijacion: p.detalle.anillosFijacion,
+        formato: p.detalle.formato ?? c.detalle.formato,
         guardado: true,
         checklist: c.detalle.checklist.map((x) => ({ ...x, marcado: marcados.has(x.codigo) })),
       },

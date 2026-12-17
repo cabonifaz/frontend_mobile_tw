@@ -491,3 +491,11 @@ El back entrega la agenda (`GET api/movil/servicios`) con **una fila por visita*
 - **Firma y constancia exigen la visita** en una OS por visitas. Si la app aún no la conoce y el back responde «indica la visita», lee el detalle y repite la petición una vez.
 - **Sin conexión**: detalle, checklist, demoras, llegada, objetivos, firmas y constancia se guardan por visita (`<clave>.<idOs>.v<idProgramacion>`). Una llegada o una demora en cola guarda la visita en la que se hizo y se envía a esa.
 - **Descarga del día**: baja cada visita de la agenda con su `idProgramacion`, sin cambiar la visita que el técnico tiene abierta.
+
+## Detalle Serv. según el tipo de equipo (informe de mantenimiento)
+
+En una OS, la pestaña Detalle Serv. de la cabecera cambia con el tipo de equipo: Laboratorio, Sobremesa, Unicelda, Plataforma, Camiones, Determinadora de humedad u Otros. Qué muestra cada uno está en `src/utilidades/formatoEquipo.ts`; en una OM (calibración) la pestaña no cambia.
+
+- Lo propio del tipo viaja en `detalle.formato` de `GET` y `PUT .../cabecera-informe` (`FormatoEquipoInformeMovilDto`) y se guarda dentro de `informe_tecnico.detalle_servicio`: no necesita migración.
+- El tipo del formato no es la clasificación del equipo (`CLASIFICACION_EQUIPO`): la clasificación solo lo preselecciona.
+- Ensayos y Calibración: mientras no haya lecturas, la forma de plato arranca con la elegida en Detalle Serv. de una determinadora de humedad.

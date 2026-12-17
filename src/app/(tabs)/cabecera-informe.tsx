@@ -11,6 +11,7 @@ import { descargarPreInforme, generarPreInformeLocal, puedeGenerarPreInformeLoca
 import { abrirPdf } from '@/api/procedimientos';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
+import { DetalleServicioFormato } from '@/componentes/DetalleServicioFormato';
 import { DiagnosticoIa } from '@/componentes/DiagnosticoIa';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { NuevaFallaModal } from '@/componentes/NuevaFallaModal';
@@ -52,6 +53,7 @@ import {
   textoSeveridad,
   type FallaEditable,
 } from '@/utilidades/informe';
+import { celdasDe, esPasoComun, formatoParaGuardar, renglonesDe, tipoFormatoDe, type FormatoEquipo } from '@/utilidades/formatoEquipo';
 import { pesoEnKg } from '@/utilidades/pesos';
 import { leerNumero, textoNumero } from '@/utilidades/trabajo';
 import { TEXTO_EN_TELEFONO, cabeceraConPendientes, pendienteDe } from '@/utilidades/trabajoPendiente';
@@ -76,6 +78,8 @@ interface Edicion {
   comp?: string;
   anillos?: boolean | null;
   checks?: Set<string>;
+  formato?: FormatoEquipo;
+  cantidadCeldas?: number;
   recs?: string[];
   sinRecs?: boolean;
   fallas?: CuerpoFalla[];
@@ -172,6 +176,12 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
   const anillos = ed.anillos !== undefined ? ed.anillos : (det?.anillosFijacion ?? null);
   const tipoEquipo = ed.tipoEquipo !== undefined ? ed.tipoEquipo : (det?.tipoEquipo ?? null);
   const marcados = ed.checks ?? new Set((det?.checklist ?? []).filter((p) => p.marcado).map((p) => p.codigo));
+  // Informe de mantenimiento (OS): los campos cambian con el tipo de equipo. Calibración (OM) conserva su Detalle Serv.
+  const porTipo = cab?.datos.tipoOrden !== 'OM';
+  const formato: FormatoEquipo = { ...(det?.formato ?? {}), ...(ed.formato ?? {}) };
+  const tipoFormato = tipoFormatoDe(formato, tipoEquipo);
+  const cantidadCeldas = ed.cantidadCeldas ?? (det && det.celdas.length > 0 ? det.celdas.length : 4);
+  const detalleTocado = ed.tipoEquipo !== undefined || ed.celdas !== undefined || ed.suma !== undefined || ed.comp !== undefined || ed.anillos !== undefined || ed.checks !== undefined || ed.formato !== undefined || ed.cantidadCeldas !== undefined;
   const recs = ed.recs ?? (cab?.recomendaciones.map((r) => r.titulo) ?? []);
   const sinRecs = ed.sinRecs ?? cab?.sinRecomendaciones ?? false;
   const fallas: CuerpoFalla[] = ed.fallas ?? (cab?.fallas.map(fallaGuardadaACuerpo) ?? []);
@@ -184,7 +194,7 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
     ? {
         ...cab,
         datos: { ...cab.datos, responsableNombre: resp.nombre || null },
-        detalle: { ...cab.detalle, guardado: cab.detalle.guardado || ed.checks !== undefined || ed.celdas !== undefined || ed.tipoEquipo !== undefined || ed.suma !== undefined || ed.comp !== undefined || ed.anillos !== undefined },
+        detalle: { ...cab.detalle, guardado: cab.detalle.guardado || detalleTocado },
         recomendaciones: recs.filter((t) => t.trim()).map((titulo, i) => ({ idRecomendacion: i, codigo: '', titulo, descripcion: null, prioridad: 'alta', plazo: null })),
         sinRecomendaciones: sinRecs,
         fallas: fallas.map((f, i) => ({ ...f, idObservacion: i, codigo: '', clasificacionNombre: null, pruebas: f.pruebas.map((p, j) => ({ ...p, orden: j, error: 0, emp: null, resultado: null })) })),
@@ -205,9 +215,10 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
   function armarCuerpo(): GuardarCabecera | string {
     const c: GuardarCabecera = {};
     if (ed.respNombre !== undefined || ed.respCargo !== undefined || ed.respTelefono !== undefined) c.datos = cuerpoDatos(resp.nombre, resp.cargo, resp.telefono);
-    if (ed.tipoEquipo !== undefined || ed.celdas !== undefined || ed.suma !== undefined || ed.comp !== undefined || ed.anillos !== undefined || ed.checks !== undefined) {
+    if (detalleTocado) {
       const nums: number[] = [];
-      for (const t of celdas.filter((x) => x.trim())) {
+      const visibles = porTipo ? celdas.slice(0, celdasDe(tipoFormato, cantidadCeldas)) : celdas;
+      for (const t of visibles.filter((x) => x.trim())) {
         const n = leerNumero(t);
         if (n === null) return 'Las celdas (mV) deben ser números.';
         nums.push(n);
@@ -215,7 +226,22 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
       const s = suma.trim() ? leerLectura(suma) : null;
       const k = comp.trim() ? leerLectura(comp) : null;
       if ((suma.trim() && s === null) || (comp.trim() && k === null)) return 'Las pruebas por sumatoria y por comparación deben ser números.';
-      c.detalle = { tipoEquipo, celdas: nums, sumatoriaHasta: s, comparacionHasta: k, anillosFijacion: anillos, checks: [...marcados] };
+      if (porTipo) {
+        const f = formatoParaGuardar(tipoFormato, formato);
+        if (typeof f === 'string') return f;
+        const renglones = renglonesDe(tipoFormato);
+        const conSumatoria = renglones.some((r) => r.clase === 'sumatoria');
+        const pasos = new Set(renglones.flatMap((r) => (r.clase === 'paso' ? [r.codigo] : [])));
+        c.detalle = {
+          tipoEquipo, celdas: nums, formato: f,
+          sumatoriaHasta: conSumatoria ? s : null,
+          comparacionHasta: conSumatoria ? k : null,
+          anillosFijacion: conSumatoria ? (anillos ?? false) : null,
+          checks: [...marcados].filter((x) => esPasoComun(x) || pasos.has(x)),
+        };
+      } else {
+        c.detalle = { tipoEquipo, celdas: nums, sumatoriaHasta: s, comparacionHasta: k, anillosFijacion: anillos, checks: [...marcados] };
+      }
     }
     if (ed.recs !== undefined) c.recomendaciones = recs.map((t) => t.trim()).filter(Boolean).map((titulo) => ({ titulo, prioridad: 'alta' }));
     if (ed.sinRecs !== undefined) c.sinRecomendaciones = sinRecs;
@@ -496,7 +522,32 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
                 </View>
               )}
 
-              {tab === 'detalle' && (
+              {tab === 'detalle' && porTipo && (
+                <View style={{ marginTop: 14, gap: 12 }} testID="tab-detalle">
+                  <DetalleServicioFormato
+                    editable={editable}
+                    tipo={tipoFormato}
+                    formato={formato}
+                    onFormato={(x) => setEd((e) => ({ ...e, formato: { ...(e.formato ?? {}), ...x } }))}
+                    checklist={det?.checklist ?? []}
+                    marcados={marcados}
+                    onMarcados={(m) => cambiar({ checks: m })}
+                    celdas={celdas}
+                    onCeldas={(x) => cambiar({ celdas: x })}
+                    cantidadCeldas={cantidadCeldas}
+                    onCantidadCeldas={(n) => cambiar({ cantidadCeldas: n })}
+                    suma={suma}
+                    onSuma={(t) => cambiar({ suma: t })}
+                    comp={comp}
+                    onComp={(t) => cambiar({ comp: t })}
+                    anillos={anillos}
+                    onAnillos={(v) => cambiar({ anillos: v })}
+                  />
+                  <Progreso etiqueta="Progreso del informe" valor={`${porcentaje} %`} fraccion={porcentaje / 100} />
+                </View>
+              )}
+
+              {tab === 'detalle' && !porTipo && (
                 <View style={{ marginTop: 14, gap: 12 }} testID="tab-detalle">
                   <View style={estilos.info}>
                     <Ionicons name="git-branch-outline" size={18} color={colores.primario} />
