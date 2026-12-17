@@ -7,6 +7,7 @@ import { Boton } from '@/componentes/Boton';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
+import { MAX_TIPO_OTRO, esTipoOtro } from '@/utilidades/correlativos';
 
 const MAX_OBSERVACION = 300;
 
@@ -37,6 +38,7 @@ function Contenido({ idOs, onCerrar }: Props) {
   const { sesion } = useSesion();
   const [idOsEquipo, setIdOsEquipo] = useState<number | null>(null);
   const [idTipo, setIdTipo] = useState<number | null>(null);
+  const [tipoOtro, setTipoOtro] = useState('');
   const [observacion, setObservacion] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,14 +49,15 @@ function Contenido({ idOs, onCerrar }: Props) {
   const objetivos = datos?.objetivos ?? [];
   const tipos = datos?.tipos ?? [];
   const elegido = objetivos.find((o) => o.idOsEquipo === idOsEquipo) ?? null;
-  const listo = !!cab?.puedeSolicitar && !!elegido && idTipo !== null;
+  const esOtro = esTipoOtro(tipos.find((t) => t.idTipo === idTipo)?.nombre);
+  const listo = !!cab?.puedeSolicitar && !!elegido && idTipo !== null && (!esOtro || !!tipoOtro.trim());
 
   async function pedir() {
-    if (!sesion || !elegido || idTipo === null) return;
+    if (!sesion || !elegido || idTipo === null || !listo) return;
     setEnviando(true);
     setError(null);
     try {
-      const r = await solicitarCorrelativoAnticipado(sesion.token, idOs, elegido.idOsEquipo, idTipo, observacion.slice(0, MAX_OBSERVACION));
+      const r = await solicitarCorrelativoAnticipado(sesion.token, idOs, elegido.idOsEquipo, idTipo, observacion.slice(0, MAX_OBSERVACION), esOtro ? tipoOtro : '');
       setCreado({ ticket: r.datos, mensaje: r.mensaje, equipo: titulo(elegido) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo pedir el correlativo.');
@@ -128,6 +131,19 @@ function Contenido({ idOs, onCerrar }: Props) {
               );
             })}
           </View>
+          {esOtro && (
+            <TextInput
+              value={tipoOtro}
+              onChangeText={setTipoOtro}
+              maxLength={MAX_TIPO_OTRO}
+              editable={cab.puedeSolicitar}
+              placeholder="Escribe el tipo de certificado *"
+              placeholderTextColor={colores.placeholder}
+              style={[estilos.entrada, { minHeight: 0, marginTop: 10 }]}
+              accessibilityLabel="Tipo de certificado"
+              testID="anticipado-tipo-otro"
+            />
+          )}
 
           <Text style={estilos.etiqueta}>Observación (opcional)</Text>
           <TextInput

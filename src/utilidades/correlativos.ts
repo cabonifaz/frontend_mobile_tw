@@ -141,3 +141,8 @@ export function separarTicketsJefatura(tickets: readonly TicketJefatura[]): { pe
 export function textoResultado(resultado: string | null | undefined): string {
   return resultado?.trim() || '—';
 }
+
+export const MAX_TIPO_OTRO = 100;
+
+/** La opción "Otro" del catálogo: el técnico escribe el tipo de certificado. */
+export const esTipoOtro = (nombre: string | null | undefined): boolean => nombre?.trim().toLowerCase() === 'otro';

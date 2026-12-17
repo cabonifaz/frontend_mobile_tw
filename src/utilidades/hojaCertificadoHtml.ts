@@ -15,13 +15,21 @@ const fechaCorta = (f: string | null | undefined): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : t(f);
 };
 
-const esVerificacion = (tipo: string | null | undefined): boolean => /verificaci/i.test(tipo ?? '');
+/** Casillas de la hoja: los tipos del catálogo TIPO_CERTIFICADO_MET, en su orden. */
+const TIPOS_CERTIFICADO = ['Metrológico', 'Calibración', 'Temperatura', 'Masa', 'Volumen'];
 
-export const tituloCertificado = (c: CabeceraInforme): string => (esVerificacion(c.datos.certificado?.tipo) ? 'CONSTANCIA DE VERIFICACIÓN' : 'CERTIFICADO DE CALIBRACIÓN');
+export const tituloCertificado = (c: CabeceraInforme): string => {
+  const tipo = c.datos.certificado?.tipo?.trim().toUpperCase();
+  if (!tipo || tipo.includes('CALIBRACIÓN CON PESAS')) return 'CERTIFICADO DE CALIBRACIÓN';
+  return /^(CERTIFICADO|CONSTANCIA)/.test(tipo) ? tipo : `CERTIFICADO DE ${tipo}`;
+};
 
-/** Casilla de tipo de certificado; null si todavía no se sabe. */
-export const casillaTipoCertificado = (tipo: string | null | undefined): 'pesas' | 'calibracion' | 'verificacion' | null =>
-  !tipo?.trim() ? null : esVerificacion(tipo) ? 'verificacion' : /pesa/i.test(tipo) ? 'pesas' : 'calibracion';
+/** Casilla que se marca: uno de los cinco tipos, "Otro" para lo escrito a mano o los tipos antiguos; null si todavía no se sabe. */
+export const casillaTipoCertificado = (tipo: string | null | undefined): string | null => {
+  const t = tipo?.trim().toLowerCase();
+  if (!t) return null;
+  return TIPOS_CERTIFICADO.find((x) => t === (x === 'Metrológico' ? 'certificado metrológico' : `certificado de ${x.toLowerCase()}`)) ?? 'Otro';
+};
 
 const lecturasDe = (c: CabeceraInforme): LecturaGeneral[] => [...c.pruebasGenerales.pesaje, ...c.pruebasGenerales.excentricidad.flatMap((g) => g.lecturas)];
 
@@ -172,7 +180,7 @@ export function documentoCertificado(c: CabeceraInforme, marca: string, enBlanco
   <div class="marco">
     <div class="cli"><div style="flex:1"><span class="rt">Empresa :</span> ${unir(d.empresa, d.ruc ? `RUC ${d.ruc}` : null)}<br><span class="rt">Dirección :</span> ${t(d.direccion)}<br><span class="rt">Contacto :</span> ${unir(d.contacto, d.contactoTelefono, d.contactoCorreo)}</div>
       <div style="width:130px"><span class="rt">RQ</span> ${t(d.numeroRq)}<br><span class="rt">OM</span> ${t(d.numeroOs)}</div></div>
-    <div class="linea"><span>TIPO DE CERTIFICADO:</span>${casilla('Calibración con pesas', tipo === 'pesas')}${casilla('Certificado de calibración', tipo === 'calibracion')}${casilla('Constancia de verificación', tipo === 'verificacion')}</div>
+    <div class="linea"><span>TIPO DE CERTIFICADO:</span>${[...TIPOS_CERTIFICADO, 'Otro'].map((x) => casilla(x, tipo === x)).join('')}</div>
     <div class="sec">DATOS DEL EQUIPO</div>
     <div class="linea">${['Laboratorio', 'Sobremesa', 'Unicelda', 'Plataforma', 'Camiones', 'Otros'].map((x) => casilla(x, equipo === x)).join('')}</div>
     <div class="eq"><table>${fila('Marca', t(d.marca))}${fila('Modelo', t(d.modelo))}</table><table>${fila('Serie', t(d.numSerie))}${fila('Código', unir(d.codigoCliente, d.codigoTw))}</table>

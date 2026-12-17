@@ -15,7 +15,7 @@ import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
-import { MAX_OBSERVACION, claseCapacidad, etiquetaOrden, fechaHoraDe, subtituloSolicitud } from '@/utilidades/correlativos';
+import { MAX_OBSERVACION, MAX_TIPO_OTRO, claseCapacidad, esTipoOtro, etiquetaOrden, fechaHoraDe, subtituloSolicitud } from '@/utilidades/correlativos';
 
 /**
  * HU-14 — Solicitud de correlativo a Metrología (etapa 5 "Correlativo y certificado" del trabajo en el equipo).
@@ -35,6 +35,7 @@ export default function PantallaSolicitudCorrelativo() {
   const token = sesion?.token ?? '';
 
   const [tipo, setTipo] = useState<string | null>(null);
+  const [tipoOtro, setTipoOtro] = useState('');
   const [observacion, setObservacion] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
@@ -62,13 +63,14 @@ export default function PantallaSolicitudCorrelativo() {
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const sol = datos?.sol;
   const c = sol?.cabecera;
+  const esOtro = esTipoOtro(sol?.tipos.find((t) => String(t.idTipo) === tipo)?.nombre);
 
   async function enviar() {
-    if (!c || !tipo) return;
+    if (!c || !tipo || (esOtro && !tipoOtro.trim())) return;
     setEnviando(true);
     setMensaje(null);
     try {
-      const r = await solicitarCorrelativo(token, idOs, idOsEquipo, Number(tipo), observacion);
+      const r = await solicitarCorrelativo(token, idOs, idOsEquipo, Number(tipo), observacion, esOtro ? tipoOtro : '');
       router.replace({ pathname: '/mis-tickets', params: { id: String(idOs), equipo: String(idOsEquipo), creado: r.datos?.numero ?? '' } });
     } catch (e) {
       setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo enviar la solicitud.' });
@@ -172,6 +174,22 @@ export default function PantallaSolicitudCorrelativo() {
                 />
               </View>
 
+              {esOtro && (
+                <>
+                  <Text style={estilos.etiqueta}>¿Qué tipo de certificado? *</Text>
+                  <TextInput
+                    value={tipoOtro}
+                    onChangeText={setTipoOtro}
+                    maxLength={MAX_TIPO_OTRO}
+                    placeholder="Escribe el tipo de certificado"
+                    placeholderTextColor={colores.placeholder}
+                    style={estilos.tipoOtro}
+                    accessibilityLabel="Tipo de certificado"
+                    testID="tipo-certificado-otro"
+                  />
+                </>
+              )}
+
               <Text style={estilos.etiqueta}>Observación</Text>
               <TextInput
                 value={observacion}
@@ -197,7 +215,7 @@ export default function PantallaSolicitudCorrelativo() {
                 </View>
               )}
 
-              <Boton titulo="Solicitar correlativo" onPress={() => void enviar()} cargando={enviando} deshabilitado={!c.puedeSolicitar || !tipo} />
+              <Boton titulo="Solicitar correlativo" onPress={() => void enviar()} cargando={enviando} deshabilitado={!c.puedeSolicitar || !tipo || (esOtro && !tipoOtro.trim())} />
             </View>
 
             <Pressable
@@ -252,6 +270,7 @@ const estilos = StyleSheet.create({
   linea: { fontSize: 14.5, color: colores.textoSecundario, marginTop: 4 },
   etiqueta: { fontSize: 16.5, fontWeight: '700', color: colores.titulo, marginTop: 14, marginBottom: 6 },
   observacion: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, padding: 12, fontSize: 16, minHeight: 84, textAlignVertical: 'top', color: colores.texto },
+  tipoOtro: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, padding: 12, fontSize: 16, color: colores.texto },
   contador: { textAlign: 'right', color: colores.textoSecundario, fontSize: 13, marginTop: 4, marginBottom: 10 },
   banner: { flexDirection: 'row', gap: 10, alignItems: 'center', borderRadius: radios.tarjeta, padding: 14, marginTop: 12, borderWidth: 1 },
   bannerVerde: { backgroundColor: colores.verdeFondo, borderColor: colores.verdeBorde },

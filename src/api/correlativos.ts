@@ -21,6 +21,9 @@ import { conRespaldo, type ConRespaldo } from './respaldo';
 export type EstadoTicket = 'solicitado' | 'asignado' | 'despachado';
 export type FiltroTickets = 'todos' | 'pendientes' | 'asignados';
 
+const nombreTipoDemo = (idTipo: number, tipoOtro: string): string =>
+  tipoOtro.trim() || ({ 2: 'Certificado de calibración', 4: 'Certificado metrológico', 5: 'Certificado de temperatura', 6: 'Certificado de masa', 7: 'Certificado de volumen' }[idTipo] ?? 'Certificado');
+
 export interface TipoCertificado {
   idTipo: number;
   nombre: string;
@@ -219,12 +222,13 @@ export async function solicitarCorrelativo(
   idOsEquipo: number,
   idTipoCertificado: number,
   observacion: string,
+  tipoOtro = '',
 ): Promise<{ mensaje: string; datos: TicketCreado | null }> {
-  if (entorno.usarMock) return mock.solicitar(idTipoCertificado, observacion);
+  if (entorno.usarMock) return mock.solicitar(idTipoCertificado, observacion, tipoOtro);
   const r = await solicitar<TicketCreado>(`${rutaEquipo(idOs, idOsEquipo)}/tickets`, {
     token,
     metodo: 'POST',
-    cuerpo: { idTipoCertificado, observacion: observacion.trim() || undefined },
+    cuerpo: { idTipoCertificado, observacion: observacion.trim() || undefined, tipoOtro: tipoOtro.trim() || undefined },
   });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
@@ -241,12 +245,13 @@ export async function solicitarCorrelativoAnticipado(
   idOsEquipo: number,
   idTipoCertificado: number,
   observacion: string,
+  tipoOtro = '',
 ): Promise<{ mensaje: string; datos: TicketCreado | null }> {
-  if (entorno.usarMock) return mock.solicitarAnticipado(idOsEquipo, idTipoCertificado, observacion);
+  if (entorno.usarMock) return mock.solicitarAnticipado(idOsEquipo, idTipoCertificado, observacion, tipoOtro);
   const r = await solicitar<TicketCreado>(`${base}/servicios/${enc(idOs)}/anticipado/equipos/${enc(idOsEquipo)}/tickets`, {
     token,
     metodo: 'POST',
-    cuerpo: { idTipoCertificado, observacion: observacion.trim() || undefined },
+    cuerpo: { idTipoCertificado, observacion: observacion.trim() || undefined, tipoOtro: tipoOtro.trim() || undefined },
   });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
@@ -397,22 +402,25 @@ const mock = {
         numeroCertificado: demo.certificado, tecnicoMetrologia: false,
       },
       tipos: [
-        { idTipo: 1, nombre: 'Calibración con pesas' },
+        { idTipo: 4, nombre: 'Certificado metrológico' },
         { idTipo: 2, nombre: 'Certificado de calibración' },
-        { idTipo: 3, nombre: 'Constancia de verificación' },
+        { idTipo: 5, nombre: 'Certificado de temperatura' },
+        { idTipo: 6, nombre: 'Certificado de masa' },
+        { idTipo: 7, nombre: 'Certificado de volumen' },
+        { idTipo: 8, nombre: 'Otro' },
       ],
       asignado: asignado ? { idTicket: asignado.id, ticket: asignado.numero, correlativo: asignado.correlativo ?? '', asignadoEn: asignado.asignadoEn, asignadoPor: asignado.asignadoPor } : null,
       reservaLibre: [],
     };
   },
 
-  async solicitar(idTipo: number, observacion: string) {
+  async solicitar(idTipo: number, observacion: string, tipoOtro: string) {
     await esperar(300);
     demo.creados += 1;
     const numero = `TK-MET-${String(241 + demo.creados - 1).padStart(5, '0')}`;
     demo.tickets.unshift({
       id: 900 + demo.creados, numero, estado: 'solicitado', tecnico: SOY_JUAN, numeroOs: 'OS 0845-2026', equipo: 'Balanza de plataforma', codigo: 'BAL-012', capacidad: '3,000 kg',
-      tipo: ['', 'Calibración con pesas', 'Certificado de calibración', 'Constancia de verificación'][idTipo] ?? 'Certificado', patron: 'Juego M1 · PA-A v3', resultado: 'Conforme',
+      tipo: nombreTipoDemo(idTipo, tipoOtro), patron: 'Juego M1 · PA-A v3', resultado: 'Conforme',
       observacion, solicitadoEn: ahoraLima(), minutos: 0, correlativo: null, asignadoEn: null, asignadoPor: null,
     });
     return { mensaje: `Solicitud enviada · ticket ${numero} creado.`, datos: { idTicket: 241, numero, estado: 'solicitado', solicitadoEn: ahoraLima(), notificados: 1 } };
@@ -431,15 +439,18 @@ const mock = {
     return {
       cabecera: { idOs, numeroOs: 'OS-000845', estado: 'en_ruta', puedeSolicitar: true, motivo: null },
       tipos: [
-        { idTipo: 1, nombre: 'Calibración con pesas' },
+        { idTipo: 4, nombre: 'Certificado metrológico' },
         { idTipo: 2, nombre: 'Certificado de calibración' },
-        { idTipo: 3, nombre: 'Constancia de verificación' },
+        { idTipo: 5, nombre: 'Certificado de temperatura' },
+        { idTipo: 6, nombre: 'Certificado de masa' },
+        { idTipo: 7, nombre: 'Certificado de volumen' },
+        { idTipo: 8, nombre: 'Otro' },
       ],
       objetivos,
     };
   },
 
-  async solicitarAnticipado(idOsEquipo: number, idTipo: number, observacion: string) {
+  async solicitarAnticipado(idOsEquipo: number, idTipo: number, observacion: string, tipoOtro: string) {
     await esperar(300);
     const o = demoObjetivos.find((x) => x.id === idOsEquipo);
     if (!o) throw new ErrorApi('El equipo no forma parte de los objetivos de este servicio.', 400);
@@ -447,7 +458,7 @@ const mock = {
     const numero = `TK-MET-${String(241 + demo.creados - 1).padStart(5, '0')}`;
     demo.tickets.unshift({
       id: 900 + demo.creados, numero, estado: 'solicitado', tecnico: SOY_JUAN, numeroOs: 'OS 0845-2026', equipo: o.nombre, codigo: o.codigo, capacidad: o.capacidad,
-      tipo: ['', 'Calibración con pesas', 'Certificado de calibración', 'Constancia de verificación'][idTipo] ?? 'Certificado', patron: null, resultado: '',
+      tipo: nombreTipoDemo(idTipo, tipoOtro), patron: null, resultado: '',
       observacion, solicitadoEn: ahoraLima(), minutos: 0, correlativo: null, asignadoEn: null, asignadoPor: null, anticipado: true,
     });
     return { mensaje: `Correlativo anticipado solicitado · ticket ${numero} creado.`, datos: { idTicket: 900 + demo.creados, numero, estado: 'solicitado', solicitadoEn: ahoraLima(), notificados: 1 } };
