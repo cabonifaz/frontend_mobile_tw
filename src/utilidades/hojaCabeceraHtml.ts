@@ -36,10 +36,19 @@ const dato = (rotulo: string, valor: string): string => `<tr><td class="rt">${ro
 const renglones = (titulo: string, textos: string[], minimo: number): string =>
   `<div class="rotulo">${titulo}</div><div class="reng">${Array.from({ length: Math.max(minimo, textos.length) }, (_, i) => `<div>${textos[i] ?? '&nbsp;'}</div>`).join('')}</div>`;
 
+/** Datos de la empresa que van en el membrete (los mismos de `HojaCabeceraPdf` en el servidor). */
+const EMPRESA = [
+  'Jr. Alfonso Bernal Montoya Nº 1020 Urb. San Amadeo de Garagay S.M.P. - Lima',
+  'Telf.: 569-9749 / 569-9750 / 569-9751 &nbsp; Entel: 983512979 / 983513075',
+  'Web site: www.totalweight.com &nbsp;&nbsp;&nbsp; E-mail: comercial@totalweight.com',
+];
+
+/** Logo y datos de la empresa arriba; debajo el título, el N° y el estado del documento. */
 export function encabezadoHoja(c: CabeceraInforme, marca: string, nota: string = ''): string {
   const d = c.datos;
-  return `<div class="enc"><div class="marca"><img src="${LOGO_TOTAL_WEIGHT}" alt="Total Weight"></div><div class="tit">${tituloHoja(c)}</div>
-    <div class="doc"><b>${marca}</b><div>${d.generado && d.numeroInforme ? `N° ${esc(d.numeroInforme)}` : 'N° se asigna al generar'}</div>${nota ? `<div>${nota}</div>` : ''}</div></div>`;
+  return `<div class="enc"><div class="memb"><div class="marca"><img src="${LOGO_TOTAL_WEIGHT}" alt="Total Weight"></div><div class="empresa">${EMPRESA.map((l) => `<div>${l}</div>`).join('')}</div></div>
+    <div class="titulo"><div class="doc izq"><b>${marca}</b>${nota ? `<div>${nota}</div>` : ''}</div><div class="tit">${tituloHoja(c)}</div>
+    <div class="doc">${d.generado && d.numeroInforme ? `N° ${esc(d.numeroInforme)}` : 'N° se asigna al generar'}</div></div></div>`;
 }
 
 function ensayos(c: CabeceraInforme, enBlanco: boolean): string {
@@ -55,7 +64,9 @@ function ensayos(c: CabeceraInforme, enBlanco: boolean): string {
     return `<table class="g"><tr><td colspan="5" class="rt">c ( ${g ? num(g.carga) : ''} )</td></tr><tr>${[1, 2, 3, 4, 5].map((i) => `<td class="c rt">${i}</td>`).join('')}</tr>
       <tr>${[1, 2, 3, 4, 5].map((i) => `<td class="c">${num(g?.lecturas.find((l) => l.orden === i)?.indicacion)}</td>`).join('')}</tr></table>`;
   }).join('');
-  return `<div class="dos nopart"><div style="flex:11"><div class="rotulo">ENSAYO DE PESAJE</div>${tablasPesaje}</div><div style="flex:9"><div class="rotulo">ENSAYO DE EXCENTRICIDAD</div>${tablasExc}</div></div>`;
+  // Dónde va cada posición de carga sobre el plato: 1 al centro y 2-3-4-5 en las esquinas
+  const croquis = '<div class="croquis"><div><span>2</span><span>5</span></div><div class="cen">1</div><div><span>3</span><span>4</span></div></div>';
+  return `<div class="dos nopart"><div style="flex:11"><div class="rotulo">ENSAYO DE PESAJE</div>${tablasPesaje}</div><div style="flex:9"><div class="exc"><span class="rotulo">ENSAYO DE EXCENTRICIDAD</span>${croquis}</div>${tablasExc}</div></div>`;
 }
 
 export function hojaCabecera(c: CabeceraInforme, enBlanco: boolean): string {
@@ -84,18 +95,24 @@ export function hojaCabecera(c: CabeceraInforme, enBlanco: boolean): string {
       <div class="dos"><div style="flex:1"><div class="rotulo">DETALLE DEL SERVICIO</div><table class="chk">${pasos
         .map((p) => `<tr><td>${t(p.titulo)}</td><td class="x">${!enBlanco && p.marcado ? 'X' : ''}</td></tr>`)
         .join('')}</table></div><div style="flex:1">${renglones('DESCRIPCIÓN COMPLEMENTARIA DEL MANTENIMIENTO', fallas, Math.max(11, pasos.length))}</div></div>
-      ${renglones('OBSERVACIONES Y/O RECOMENDACIONES', recomendaciones, 6)}`
-    : `${renglones('DETALLE DEL SERVICIO', enBlanco ? [] : [...pasos.filter((p) => p.marcado).map((p) => t(p.titulo)), ...fallas], 12)}
+      ${renglones('OBSERVACIONES Y/O RECOMENDACIONES', recomendaciones, 6)}<div class="rotulo">ENSAYOS</div>`
+    : `${renglones('DETALLE DEL SERVICIO', enBlanco ? [] : [...pasos.filter((p) => p.marcado).map((p) => t(p.titulo)), ...fallas], 10)}
       <div class="dos"><div style="flex:3">${renglones('OBSERVACIONES Y/O RECOMENDACIONES', recomendaciones, 6)}</div><div style="flex:2"><div class="rotulo">DIBUJO</div><div class="dibujo"></div></div></div>`;
 
-  const comercial = (opciones: string[], enFila: boolean) => `<div class="com"><div class="rotulo">INFORMACIÓN COMERCIAL</div>
-    <div class="${enFila ? 'linea' : 'col'}">${opciones.map((o) => casilla(o, presupuestar && o === 'PRESUPUESTAR')).join('')}</div><div class="raya"></div><div class="raya"></div></div>`;
+  // Informe de Servicio: opciones en fila y los renglones debajo, a lo ancho. Mantenimiento: columna derecha, con las opciones una debajo de otra.
+  const comercial = (opciones: string[], enFila: boolean) => {
+    const casillas = opciones.map((o) => casilla(o, presupuestar && o === 'PRESUPUESTAR')).join('');
+    const rayas = '<div class="raya"></div>'.repeat(5);
+    return enFila
+      ? `<div class="comfila"><div class="comtit">INFORMACIÓN COMERCIAL</div><div class="linea">${casillas}</div><div class="reng">${'<div>&nbsp;</div>'.repeat(5)}</div></div>`
+      : `<div class="com"><div class="comtit">INFORMACIÓN COMERCIAL</div><div class="comcuerpo"><div class="col">${casillas}</div>${rayas}</div></div>`;
+  };
   const fechas = `<table class="g">${dato('Fecha del servicio', fechaCorta(d.fecha))}${dato('Hora Inicial', t(d.horaInicio))}${dato('Hora Final', t(d.horaFin))}</table>`;
   const firmas = `<div class="dos firmas"><div><div class="firma"></div><div class="rotulo cen">Técnico responsable</div><div>Nombre: ${t(d.tecnico)}</div></div>
     <div><div class="firma"></div><div class="rotulo cen">Cliente (Firma y Sello)</div><div>Nombre: ${t(d.responsableNombre)}</div><div>Cargo: ${t(d.responsableCargo)}</div><div>Teléfono: ${t(d.responsableTelefono)}</div></div></div>`;
   const cierre = mant
-    ? `<div class="nopart"><div class="dos"><div style="flex:4">${fechas}</div><div style="flex:3"><div class="rotulo">¿El sticker fue pegado? (Llenado por cliente)</div><div class="linea">${casilla('Sí', false)}${casilla('No', false)}</div></div>
-        <div style="flex:5">${comercial(['CONFORME', 'REGULARIZAR', 'PRESUPUESTAR'], false)}</div></div>${firmas}</div>`
+    ? `<div class="nopart dos"><div style="flex:8"><div class="dos"><div style="flex:1">${fechas}</div><div class="sticker" style="flex:1"><div class="rotulo">¿El sticker fue pegado?</div><div>(Llenado por cliente)</div>${casilla('Sí', false)}${casilla('No', false)}</div></div>${firmas}</div>
+        <div style="flex:4">${comercial(['CONFORME', 'REGULARIZAR', 'PRESUPUESTAR'], false)}</div></div>`
     : `<div class="nopart"><div class="dos"><div style="flex:2">${fechas}</div><div style="flex:5">${firmas}</div></div>${comercial(['SIN COSTO', 'REGULARIZAR', 'PRESUPUESTAR'], true)}</div>`;
 
   return `<div class="hoja">
@@ -104,13 +121,21 @@ export function hojaCabecera(c: CabeceraInforme, enBlanco: boolean): string {
     ${motivoHtml}${equipo}${detalle}${ensayos(c, enBlanco)}
     <div class="reco nopart"><div class="rotulo">RECOMENDACIÓN IMPORTANTE</div>Este equipo debe ser conectado a una línea de alimentación de 220 V VAC 60 Hz, estabilizada, libre de motores, circuito de alumbrado o equipo que genere ruido eléctrico. Además debe disponer de línea a tierra independiente, siendo los valores recomendados: LN=220 VAC ± 2%; LT=220 VAC ± 2%; NT=Máx. 0.5 VAC. El incumplimiento de lo anterior puede causar daños a los equipos y pérdida de garantía sobre estos.</div>
     ${cierre}
-  </div>`;
+    <div class="codigo"><span>${mant ? 'STW10-01' : 'STW11-01'}</span><span>${mant ? '2013-03-20' : '2015-03-12'}</span></div>
+  </div>
+  <div class="area">SERVICIO TÉCNICO</div>`;
 }
 
 /** Estilos de la hoja y de su encabezado. */
 export const ESTILOS_HOJA = `
-  .enc { display: flex; align-items: center; margin-bottom: 5px; } .marca { width: 160px; } .marca img { display: block; width: 160px; }
-  .tit { flex: 1; text-align: center; color: #1E4E9B; font-size: 14px; font-weight: bold; } .doc { width: 140px; text-align: right; font-size: 9px; } .doc b { color: #C62828; font-size: 8px; }
+  .enc { margin-bottom: 4px; } .memb { display: flex; align-items: center; gap: 10px; } .marca { width: 160px; } .marca img { display: block; width: 160px; }
+  .empresa { flex: 1; text-align: right; color: #1E4E9B; font-size: 7.6px; line-height: 1.45; } .titulo { display: flex; align-items: flex-end; }
+  .tit { flex: 1; text-align: center; color: #1E4E9B; font-size: 14px; font-weight: bold; } .doc { width: 125px; text-align: right; font-size: 9px; } .doc.izq { text-align: left; font-size: 8px; } .doc b { color: #C62828; font-size: 8px; }
+  .codigo { display: flex; justify-content: space-between; font-size: 7px; color: #1E4E9B; margin-bottom: 0 !important; }
+  .area { text-align: right; color: #C62828; font-size: 10px; font-weight: bold; margin-top: 3px; }
+  .exc { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+  .croquis { width: 52px; border: 0.6px solid #1E4E9B; padding: 0 6px; font-size: 8px; line-height: 10px; color: #1E4E9B; } .croquis div { display: flex; justify-content: space-between; } .croquis div.cen { justify-content: center; }
+  .sticker { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 8px; color: #1E4E9B; }
   .hoja { border: 1.2px solid #C62828; padding: 5px; font-size: 9.5px; color: #111827; } .hoja > * { margin-bottom: 5px; }
   .hoja .rotulo, .hoja .rt { color: #1E4E9B; font-weight: bold; } .hoja .dos { display: flex; gap: 8px; align-items: flex-start; } .hoja .dos > * { margin-bottom: 0; }
   .cli { display: flex; gap: 8px; border: 0.8px solid #1E4E9B; padding: 3px; } .cli table { border-collapse: collapse; } .cli td { padding: 0.5px 2px; vertical-align: top; } .cli td.rt { white-space: nowrap; width: 1%; }
@@ -124,7 +149,10 @@ export const ESTILOS_HOJA = `
   table.chk { width: 100%; border-collapse: collapse; } table.chk td { color: #1E4E9B; height: 13.5px; padding: 0; } table.chk td.x { border: 0.5px solid #1E4E9B; width: 18px; text-align: center; color: #111827; font-weight: bold; }
   .dibujo { border: 0.6px solid #1E4E9B; height: 82px; }
   .reco { border-top: 0.8px solid #C62828; padding-top: 3px; font-size: 7.5px; color: #1E4E9B; }
-  .com { border: 0.8px solid #1E4E9B; padding: 4px; } .com .raya { border-bottom: 0.4px solid #1E4E9B; height: 12px; } .com .linea { justify-content: flex-start; gap: 28px; margin-top: 3px; }
+  .comtit { color: #1E4E9B; font-weight: bold; text-align: center; padding: 2px; }
+  .com { border: 0.8px solid #1E4E9B; } .com .comtit { border-bottom: 0.6px solid #1E4E9B; } .comcuerpo { padding: 7px; }
+  .com .col .ck { justify-content: space-between; } .com .col .ck i { width: 18px; } .com .raya { border-bottom: 0.4px solid #1E4E9B; height: 13px; }
+  .comfila > * { margin-top: 3px; } .comfila .comtit { width: 190px; border: 0.6px solid #1E4E9B; margin-top: 0; } .comfila .linea { justify-content: flex-start; gap: 34px; }
   .firmas { gap: 20px !important; } .firmas > div { flex: 1; } .firma { height: 30px; border-bottom: 0.8px solid #1E4E9B; } .cen { text-align: center; }
   .nopart { page-break-inside: avoid; }
 `;
