@@ -3,7 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { depurarProgreso, obtenerInformesPorFirmar } from '@/api/pendientesTecnico';
+import { suscribirColaEquipos } from '@/api/colaEquipos';
+import { depurarProgreso, obtenerInformesPorFirmar, obtenerProgresosPausados } from '@/api/pendientesTecnico';
 import { listarProgreso, quitarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
 import { fijarVisita } from '@/api/visita';
 import { Aviso } from '@/componentes/Aviso';
@@ -34,13 +35,17 @@ export default function PantallaProgreso() {
   const token = sesion?.token ?? '';
   const { datos: porFirmar, recargar: recargarFirmas } = useConsulta((tk) => obtenerInformesPorFirmar(tk, idUsuario), `por-firmar|${idUsuario}`);
 
+  const { datos: pausados, recargar: recargarPausados } = useConsulta((tk) => obtenerProgresosPausados(tk, idUsuario), `pausados|${idUsuario}`);
+
   const cargar = useCallback(async () => setLista(await listarProgreso(idUsuario)), [idUsuario]);
   useFocusEffect(
     useCallback(() => {
       void cargar().then(() => depurarProgreso(token, idUsuario));
       void recargarFirmas();
-    }, [cargar, recargarFirmas, token, idUsuario]),
+      void recargarPausados();
+    }, [cargar, recargarFirmas, recargarPausados, token, idUsuario]),
   );
+  useEffect(() => suscribirColaEquipos(() => void recargarPausados()), [recargarPausados]);
   useEffect(() => suscribirProgreso(() => void cargar()), [cargar]);
 
   const visibles = filtrarProgreso(lista ?? [], filtro);
@@ -112,6 +117,15 @@ export default function PantallaProgreso() {
               <View style={[estilos.barraRelleno, { width: `${p.porcentaje}%` }]} />
             </View>
             <Text style={estilos.guardado}>Guardado automáticamente {textoGuardado(p.guardadoEn)}</Text>
+            {pausados?.has(p.id) && (
+              <View style={estilos.pausado} testID={`progreso-pausado-${p.id}`}>
+                <Ionicons name="pause-circle" size={22} color={colores.amarilloTexto} />
+                <Text style={estilos.pausadoTexto}>
+                  <Text style={{ fontWeight: '800' }}>Trabajo pausado. </Text>
+                  Tienes que reanudarlo desde los objetivos del servicio para poder continuar.
+                </Text>
+              </View>
+            )}
             <View style={estilos.acciones}>
               {p.descartable && (
                 <View style={{ flex: 1 }}>
@@ -119,7 +133,7 @@ export default function PantallaProgreso() {
                 </View>
               )}
               <View style={{ flex: 1 }}>
-                <Boton titulo="Continuar" onPress={() => router.push({ pathname: p.ruta, params: p.params } as Href)} />
+                <Boton titulo="Continuar" deshabilitado={pausados?.has(p.id)} onPress={() => router.push({ pathname: p.ruta, params: p.params } as Href)} />
               </View>
             </View>
           </View>
@@ -169,6 +183,8 @@ function TarjetaFirmas({ o }: { o: OsPorFirmar }) {
 }
 
 const estilos = StyleSheet.create({
+  pausado: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colores.amarilloFondo, borderRadius: radios.boton, padding: 10, marginTop: 10 },
+  pausadoTexto: { flex: 1, fontSize: 14, lineHeight: 19, color: colores.amarilloTexto },
   informe: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colores.bordeSuave, paddingVertical: 10, marginTop: 4 },
   informeNumero: { fontSize: 14, fontWeight: '800', color: colores.titulo },
   area: { flex: 1, backgroundColor: colores.fondo },

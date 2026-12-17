@@ -1,13 +1,16 @@
 import { entorno } from '@/config/entorno';
 import { informesPorFirmar, progresoTerminado, type OsPorFirmar } from '@/utilidades/progreso';
+import { accionesPendientes } from './colaEquipos';
 import { obtenerFirmasConRespaldo } from './firmas';
 import { listarProgreso, quitarProgreso } from './progreso';
 import { obtenerObjetivos } from './ruta';
 import { obtenerServiciosProgramadosConRespaldo } from './servicios';
+import { obtenerTrabajoEquipoConRespaldo } from './trabajo';
 
 /**
  * Lo que «Progreso Guardado» pregunta al servidor (con los mismos endpoints de siempre):
  *  - qué avances guardados en el teléfono ya se terminaron (o su objetivo cambió de equipo), para sacarlos de la lista;
+ *  - qué trabajos tienen el equipo en pausa, para pedir que se reanude antes de continuar;
  *  - qué órdenes tienen informes generados esperando firma, para llegar a ellos en un toque.
  */
 
@@ -27,6 +30,32 @@ export async function depurarProgreso(token: string, idUsuario: number): Promise
       // Sin señal o la orden ya no responde: el avance se queda como está
     }
   }
+}
+
+/**
+ * Ids de los avances cuyo equipo está en pausa. Manda lo último que hizo el técnico y aún no se envió (pausar o reanudar sin señal);
+ * si no hay nada pendiente, el estado del servidor (sin señal, el último guardado). Si no se puede saber, no se marca.
+ */
+export async function obtenerProgresosPausados(token: string, idUsuario: number): Promise<Set<string>> {
+  const pausados = new Set<string>();
+  if (!token || !idUsuario) return pausados;
+  const acciones = await accionesPendientes(idUsuario);
+  const servicios = (await listarProgreso(idUsuario)).filter((p) => p.tipo === 'servicio');
+  await Promise.all(
+    servicios.map(async (p) => {
+      const idOs = Number(p.params.id);
+      const idOsEquipo = Number(p.params.equipo);
+      if (!(idOs > 0) || !(idOsEquipo > 0)) return;
+      const ultima = acciones.filter((x) => x.idOs === idOs && x.idOsEquipo === idOsEquipo).at(-1);
+      if (ultima) {
+        if (ultima.accion === 'pausar') pausados.add(p.id);
+        return;
+      }
+      const r = await obtenerTrabajoEquipoConRespaldo(token, idUsuario, idOs, idOsEquipo).catch(() => null);
+      if (r?.datos.cabecera.estado === 'pausado') pausados.add(p.id);
+    }),
+  );
+  return pausados;
 }
 
 /** Las órdenes del técnico con informes listos y sin firmar (sin señal, lo último guardado en el teléfono). */
