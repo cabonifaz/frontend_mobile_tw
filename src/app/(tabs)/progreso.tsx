@@ -5,7 +5,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { suscribirColaEquipos } from '@/api/colaEquipos';
 import { depurarProgreso, obtenerInformesPorFirmar, obtenerProgresosPausados } from '@/api/pendientesTecnico';
-import { listarProgreso, quitarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
+import { RUTA_POR_FIRMAR, listarProgreso, quitarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
 import { fijarVisita } from '@/api/visita';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
@@ -50,6 +50,12 @@ export default function PantallaProgreso() {
 
   const visibles = filtrarProgreso(lista ?? [], filtro);
   const firmas = filtro === 'todo' || filtro === 'servicio' ? (porFirmar ?? []) : [];
+
+  async function continuar(p: Progreso) {
+    // Un trabajo concluido abre la lista de informes de su visita
+    if (p.ruta === RUTA_POR_FIRMAR) await fijarVisita(Number(p.params.id), p.idProgramacion ?? null);
+    router.push({ pathname: p.ruta, params: p.params } as Href);
+  }
 
   async function descartar(p: Progreso) {
     const si = await confirmar('¿Descartar este avance?', `Se borrará el borrador de ${p.titulo}. No se puede deshacer.`, 'Descartar');
@@ -117,6 +123,15 @@ export default function PantallaProgreso() {
               <View style={[estilos.barraRelleno, { width: `${p.porcentaje}%` }]} />
             </View>
             <Text style={estilos.guardado}>Guardado automáticamente {textoGuardado(p.guardadoEn)}</Text>
+            {p.ruta === RUTA_POR_FIRMAR && (
+              <View style={[estilos.pausado, estilos.concluido]} testID={`progreso-concluido-${p.id}`}>
+                <Ionicons name="checkmark-circle" size={22} color={colores.verdeEtiquetaTexto} />
+                <Text style={[estilos.pausadoTexto, { color: colores.verdeEtiquetaTexto }]}>
+                  <Text style={{ fontWeight: '800' }}>Trabajo concluido. </Text>
+                  Falta la firma del informe de este equipo.
+                </Text>
+              </View>
+            )}
             {pausados?.has(p.id) && (
               <View style={estilos.pausado} testID={`progreso-pausado-${p.id}`}>
                 <Ionicons name="pause-circle" size={22} color={colores.amarilloTexto} />
@@ -133,7 +148,7 @@ export default function PantallaProgreso() {
                 </View>
               )}
               <View style={{ flex: 1 }}>
-                <Boton titulo="Continuar" deshabilitado={pausados?.has(p.id)} onPress={() => router.push({ pathname: p.ruta, params: p.params } as Href)} />
+                <Boton titulo={p.ruta === RUTA_POR_FIRMAR ? 'Ir a firmar' : 'Continuar'} deshabilitado={pausados?.has(p.id)} onPress={() => void continuar(p)} />
               </View>
             </View>
           </View>
@@ -185,6 +200,7 @@ function TarjetaFirmas({ o }: { o: OsPorFirmar }) {
 const estilos = StyleSheet.create({
   pausado: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colores.amarilloFondo, borderRadius: radios.boton, padding: 10, marginTop: 10 },
   pausadoTexto: { flex: 1, fontSize: 14, lineHeight: 19, color: colores.amarilloTexto },
+  concluido: { backgroundColor: colores.verdeEtiquetaFondo },
   informe: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colores.bordeSuave, paddingVertical: 10, marginTop: 4 },
   informeNumero: { fontSize: 14, fontWeight: '800', color: colores.titulo },
   area: { flex: 1, backgroundColor: colores.fondo },

@@ -2,7 +2,7 @@ import { entorno } from '@/config/entorno';
 import { informesPorFirmar, progresoTerminado, type OsPorFirmar } from '@/utilidades/progreso';
 import { accionesPendientes } from './colaEquipos';
 import { obtenerFirmasConRespaldo } from './firmas';
-import { listarProgreso, quitarProgreso } from './progreso';
+import { RUTA_POR_FIRMAR, listarProgreso, marcarProgresoPorFirmar, quitarProgreso } from './progreso';
 import { obtenerObjetivos } from './ruta';
 import { obtenerServiciosProgramadosConRespaldo } from './servicios';
 import { obtenerTrabajoEquipoConRespaldo } from './trabajo';
@@ -17,7 +17,10 @@ import { obtenerTrabajoEquipoConRespaldo } from './trabajo';
 /** Cuántas órdenes se consultan como mucho al buscar informes por firmar. */
 const MAXIMO_ORDENES = 10;
 
-/** Quita del teléfono los trabajos en el equipo que el servidor ya da por terminados. Sin señal no quita nada. */
+/**
+ * Pone al día los trabajos en el equipo guardados en el teléfono: los que el servidor ya da por concluidos pasan a «falta la firma» y salen
+ * de la lista cuando su informe está firmado (o cuando su objetivo ya no existe). Sin señal no quita nada.
+ */
 export async function depurarProgreso(token: string, idUsuario: number): Promise<void> {
   if (entorno.usarMock || !token || !idUsuario) return;
   const servicios = (await listarProgreso(idUsuario)).filter((p) => p.tipo === 'servicio');
@@ -25,9 +28,26 @@ export async function depurarProgreso(token: string, idUsuario: number): Promise
     try {
       const { resumen, equipos } = await obtenerObjetivos(token, idOs);
       // Por visitas la lista es solo la de una visita: que un equipo no esté en ella no significa que ya no exista
-      for (const id of progresoTerminado(servicios.filter((p) => Number(p.params.id) === idOs), equipos, !resumen.idProgramacion)) await quitarProgreso(idUsuario, id);
+      const enTrabajo = servicios.filter((p) => Number(p.params.id) === idOs && p.ruta !== RUTA_POR_FIRMAR);
+      for (const id of progresoTerminado(enTrabajo, equipos, !resumen.idProgramacion)) {
+        const avance = enTrabajo.find((p) => p.id === id);
+        const concluido = equipos.some((e) => e.idOsEquipo === Number(avance?.params.equipo));
+        if (concluido) await marcarProgresoPorFirmar(idUsuario, id, resumen.idProgramacion ?? null);
+        else await quitarProgreso(idUsuario, id);
+      }
     } catch {
       // Sin señal o la orden ya no responde: el avance se queda como está
+    }
+  }
+  const porFirmar = (await listarProgreso(idUsuario)).filter((p) => p.tipo === 'servicio' && p.ruta === RUTA_POR_FIRMAR);
+  for (const p of porFirmar) {
+    try {
+      const r = await obtenerFirmasConRespaldo(token, idUsuario, Number(p.params.id), p.idProgramacion ?? null);
+      if (r.sinConexion) continue;
+      const informe = r.datos.informes.find((i) => i.idOsEquipo === Number(p.params.equipo));
+      if (r.datos.cabecera.cerrado || informe?.firma === 'firmado') await quitarProgreso(idUsuario, p.id);
+    } catch {
+      // No se pudo consultar: se queda hasta la próxima vez
     }
   }
 }

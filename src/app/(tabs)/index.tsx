@@ -5,7 +5,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { obtenerBiblioteca, sincronizarProcedimientos } from '@/api/procedimientos';
 import { depurarProgreso } from '@/api/pendientesTecnico';
-import { listarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
+import { RUTA_POR_FIRMAR, listarProgreso, suscribirProgreso, type Progreso } from '@/api/progreso';
 import { Boton } from '@/componentes/Boton';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { fijarVisita } from '@/api/visita';
@@ -222,7 +222,10 @@ function MenuCampo() {
               onPress={() => {
                 const p = recuperar;
                 setRecuperar(null);
-                if (p) router.push({ pathname: p.ruta, params: p.params } as Href);
+                if (!p) return;
+                const abrir = () => router.push({ pathname: p.ruta, params: p.params } as Href);
+                if (p.ruta === RUTA_POR_FIRMAR) void fijarVisita(Number(p.params.id), p.idProgramacion ?? null).then(abrir);
+                else abrir();
               }}
             />
             <Boton

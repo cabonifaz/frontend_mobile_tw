@@ -26,8 +26,10 @@ export default function PantallaFirmaInformes() {
   const { sesion } = useSesion();
   const usuario = sesion?.usuario;
   const d = useDiseno();
-  const params = useLocalSearchParams<{ id?: string }>();
+  // `equipo`: se llegó desde un trabajo concreto; su informe va primero y resaltado
+  const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
   const idOs = Number(params.id);
+  const idEquipoOrigen = Number(params.equipo);
   const valido = Number.isInteger(idOs) && idOs > 0;
   const [marcados, setMarcados] = useState<Set<number>>(new Set());
   const [ahora, setAhora] = useState(() => Date.now());
@@ -137,8 +139,8 @@ export default function PantallaFirmaInformes() {
               </Pressable>
             </View>
 
-            {f.informes.map((i) => (
-              <TarjetaInforme key={i.idOsEquipo} i={i} marcado={marcados.has(i.idOsEquipo)} trazosResponsable={f.responsables.find((r) => r.clave === i.clave)?.trazos ?? null} onAlternar={() => alternar(i)} onEditar={() => editar(i)} />
+            {[...f.informes].sort((a, b) => Number(b.idOsEquipo === idEquipoOrigen) - Number(a.idOsEquipo === idEquipoOrigen)).map((i) => (
+              <TarjetaInforme key={i.idOsEquipo} destacado={i.idOsEquipo === idEquipoOrigen} i={i} marcado={marcados.has(i.idOsEquipo)} trazosResponsable={f.responsables.find((r) => r.clave === i.clave)?.trazos ?? null} onAlternar={() => alternar(i)} onEditar={() => editar(i)} />
             ))}
 
             <View style={estilos.nota}>
@@ -166,7 +168,7 @@ export default function PantallaFirmaInformes() {
   );
 }
 
-function TarjetaInforme(props: { i: InformeFirma; marcado: boolean; trazosResponsable: unknown; onAlternar: () => void; onEditar: () => void }) {
+function TarjetaInforme(props: { i: InformeFirma; destacado: boolean; marcado: boolean; trazosResponsable: unknown; onAlternar: () => void; onEditar: () => void }) {
   const { i } = props;
   const et = etiquetaInforme(i);
   const firma = textoFirma(i);
@@ -177,11 +179,12 @@ function TarjetaInforme(props: { i: InformeFirma; marcado: boolean; trazosRespon
     <Pressable
       onPress={props.onAlternar}
       disabled={!puede}
-      style={[estilos.informe, props.marcado && estilos.informeMarcado, firmado && estilos.informeFirmado, !i.completo && estilos.informeIncompleto]}
+      style={[estilos.informe, props.marcado && estilos.informeMarcado, firmado && estilos.informeFirmado, !i.completo && estilos.informeIncompleto, props.destacado && estilos.informeDestacado]}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: props.marcado, disabled: !puede }}
       testID={`informe-${i.idOsEquipo}`}
     >
+      {props.destacado && <Text style={estilos.destacadoTexto}>INFORME DE ESTE TRABAJO</Text>}
       <View style={estilos.informeCabecera}>
         {firmado ? (
           <Ionicons name="checkmark-circle" size={24} color={colores.verde} />
@@ -252,6 +255,8 @@ const estilos = StyleSheet.create({
   informeFirmado: { borderColor: colores.verdeBorde, backgroundColor: colores.verdeFondo },
   informeIncompleto: { opacity: 0.75, backgroundColor: colores.grisFondo },
   informeCabecera: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  informeDestacado: { borderWidth: 2, borderColor: colores.primario },
+  destacadoTexto: { alignSelf: 'flex-start', backgroundColor: colores.primario, color: colores.blanco, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, marginBottom: 6 },
   informeTitulo: { flex: 1, fontSize: 16, fontWeight: '800', color: colores.titulo },
   informeEquipo: { color: colores.textoSecundario, fontSize: 14, marginTop: 4, marginLeft: 32 },
   responsableFila: { flexDirection: 'row', gap: 12, marginTop: 8, marginLeft: 32 },

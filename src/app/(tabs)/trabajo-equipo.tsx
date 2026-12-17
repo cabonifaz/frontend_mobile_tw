@@ -7,7 +7,8 @@ import { ErrorApi } from '@/api/cliente';
 import { precargarEquipo } from '@/api/descargaDelDia';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { generarInforme, validarCierre, type CabeceraInforme, type CierreEquipo } from '@/api/informe';
-import { guardarProgreso, quitarProgreso } from '@/api/progreso';
+import { guardarProgreso, marcarProgresoPorFirmar } from '@/api/progreso';
+import { visitaDe } from '@/api/visita';
 import { horaRespaldo, leerRespaldo } from '@/api/respaldo';
 import { obtenerTrabajoEquipoConRespaldo, type EtapaTrabajo } from '@/api/trabajo';
 import { Aviso } from '@/componentes/Aviso';
@@ -102,7 +103,7 @@ export default function PantallaTrabajoEquipo() {
     if (!valido || !idUsuario || !estadoEquipo || datos?.sinConexion) return;
     const id = `srv-${idOs}-${idOsEquipo}`;
     if (estadoEquipo === 'completado') {
-      void quitarProgreso(idUsuario, id);
+      void visitaDe(idOs).then((v) => marcarProgresoPorFirmar(idUsuario, id, v));
       return;
     }
     void guardarProgreso(idUsuario, {
@@ -156,11 +157,11 @@ export default function PantallaTrabajoEquipo() {
     setErrorCierre(null);
     try {
       await generarInforme(token, idOs, idOsEquipo);
-      // Ya terminó: sale de «Progreso Guardado» aunque esta pantalla no llegue a releer
-      void quitarProgreso(usuario?.idUsuario ?? 0, `srv-${idOs}-${idOsEquipo}`);
+      // Ya terminó: en «Progreso Guardado» queda pendiente de firma, aunque esta pantalla no llegue a releer
+      void visitaDe(idOs).then((v) => marcarProgresoPorFirmar(usuario?.idUsuario ?? 0, `srv-${idOs}-${idOsEquipo}`, v));
       setCierreAbierto(false);
       void recargar();
-      router.push({ pathname: '/firma-informes', params: { id: String(idOs) } } as Href);
+      router.push({ pathname: '/firma-informes', params: { id: String(idOs), equipo: String(idOsEquipo) } } as Href);
     } catch (e) {
       setErrorCierre(e instanceof Error ? e.message : 'No se pudo generar el informe técnico.');
     } finally {

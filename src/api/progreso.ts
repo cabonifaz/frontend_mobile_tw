@@ -33,6 +33,18 @@ export interface Progreso {
   descartable: boolean;
   /** Datos del borrador para rellenar el formulario al continuar. */
   borrador?: unknown;
+  /** Servicio: visita del trabajo (programación parcial); null o ausente = la OS completa. */
+  idProgramacion?: number | null;
+}
+
+/** A dónde lleva un trabajo en el equipo ya concluido, mientras su informe no esté firmado. */
+export const RUTA_POR_FIRMAR = '/firma-informes';
+
+/** El trabajo en el equipo terminó: su avance se queda en la lista, ahora apuntando a la firma de su informe. Si no estaba en la lista, no hace nada. */
+export async function marcarProgresoPorFirmar(idUsuario: number, id: string, idProgramacion: number | null): Promise<void> {
+  const p = (await listarProgreso(idUsuario)).find((x) => x.id === id);
+  if (!p || p.tipo !== 'servicio' || p.ruta === RUTA_POR_FIRMAR) return;
+  await guardarProgreso(idUsuario, { ...p, ruta: RUTA_POR_FIRMAR, paso: 'Firma del informe', porcentaje: 100, idProgramacion });
 }
 
 const indiceDe = (u: number) => `tw.progreso.${u}`;
