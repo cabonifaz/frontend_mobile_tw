@@ -11,6 +11,7 @@ export const etiquetaTipo: Record<TipoAprobacion, { plural: string; kicker: stri
   ensayo: { plural: 'Ensayos', kicker: 'ENSAYO GUARDADO CON ERROR' },
   gasto: { plural: 'Gastos', kicker: 'SOLICITUD DE GASTO' },
   reemplazo: { plural: 'Reemplazos', kicker: 'REEMPLAZO DE EQUIPO' },
+  cierre: { plural: 'Cierres', kicker: 'CIERRE DE OS / OM' },
 };
 
 export function filtrarAprobaciones(items: readonly Aprobacion[], filtro: FiltroAprobaciones): Aprobacion[] {

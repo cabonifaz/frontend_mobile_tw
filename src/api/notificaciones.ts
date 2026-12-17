@@ -25,6 +25,10 @@ export type TipoNotificacion =
   | 'reemplazo_solicitud'
   | 'reemplazo_aprobado'
   | 'reemplazo_rechazado'
+  /** Cierre de una OS / OM con objetivos sin terminar: la solicitud (a Jefatura) y la respuesta (al técnico). */
+  | 'cierre_solicitud'
+  | 'cierre_aprobado'
+  | 'cierre_rechazado'
   | 'gasto_aprobado'
   | 'gasto_observado'
   | 'gasto_rechazado'

@@ -505,3 +505,13 @@ En una OS, la pestaña Detalle Serv. de la cabecera cambia con el tipo de equipo
 - QR de un equipo fuera de la lista: la app pide elegir el objetivo y llama a `POST api/movil/servicios/{idOs}/ingresos/agregar?objetivo={idOsEquipo}` (solicitud de reemplazo para Jefatura).
 - `POST api/movil/servicios/{idOs}/equipos/nuevo` acepta además, todos opcionales: `idOsEquipoObjetivo`, `capacidad`, `divisionEscala`, `divisionVerificacion` (número con unidad `mg|g|kg|t`, p. ej. `30 kg`). Con `idOsEquipoObjetivo` no crea un objetivo: crea la solicitud de reemplazo y responde `requiereAprobacion = true`.
 - Tablas: `equipo_cliente` (`alcance_maximo`, `division_minima`, `division_verif`, `division_verif_igual`) y `reemplazo_equipo_os`. SP: `SP_RegistrarEquipoNuevoMovil`, `SP_ResolverReemplazoEquipoMovil` (aprueba un equipo en borrador registrado en esa OS), `SP_PesosEquipo` (en un equipo registrado en campo manda su propia capacidad). Script: `database/_aplicar_ingreso_equipo_objetivo.sql`.
+
+## Cierre de una OS / OM con objetivos sin terminar
+
+| Endpoint | SP | Tablas |
+|---|---|---|
+| `GET api/movil/servicios/{idOs}/cierre-anticipado` | `SP_ObtenerCierreOsMovil` | `cierre_os_solicitud`, `os_equipo`, `informe_tecnico` |
+| `POST api/movil/servicios/{idOs}/cierre-anticipado` `{ motivo }` | `SP_SolicitarCierreOsMovil` | `cierre_os_solicitud`, `notificacion` |
+| `GET / PUT api/movil/aprobaciones/cierres/{id}` `{ aprobar, comentario }` | `SP_ObtenerAprobacionDetalleMovil` / `SP_ResolverCierreOsMovil` | `orden_servicio`, `programacion`, `os_equipo`, `cierre_os_solicitud` |
+
+Pedir el cierre no cambia la orden. Al aprobarlo, la OS y sus programaciones activas quedan `finalizada` (no se puede retomar) y un equipo en ejecución queda pausado. Script: `database/_aplicar_cierre_os_aprobacion.sql`.

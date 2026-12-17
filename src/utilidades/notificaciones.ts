@@ -12,6 +12,9 @@ const TIPOS: readonly TipoNotificacion[] = [
   'reemplazo_solicitud',
   'reemplazo_aprobado',
   'reemplazo_rechazado',
+  'cierre_solicitud',
+  'cierre_aprobado',
+  'cierre_rechazado',
   'gasto_aprobado',
   'gasto_observado',
   'gasto_rechazado',
@@ -84,6 +87,11 @@ export function destinoNotificacion(n: Pick<Notificacion, 'id' | 'tipo' | 'entid
     case 'reemplazo_aprobado':
     case 'reemplazo_rechazado':
       return idOs && !jefatura ? { pantalla: 'equipos', idOs, etiqueta: 'Ver equipos' } : null;
+    // Cierre de una OS / OM: el jefe va a su bandeja; si se lo rechazan, el técnico sigue con los equipos
+    case 'cierre_solicitud':
+      return jefatura ? { pantalla: 'aprobaciones', etiqueta: 'Revisar solicitud' } : null;
+    case 'cierre_rechazado':
+      return idOs && !jefatura ? { pantalla: 'equipos', idOs, etiqueta: 'Ver equipos' } : null;
     case 'autorizacion_solicitud':
       return idOs ? { pantalla: 'aprobacion', idOs, etiqueta: 'Revisar solicitud' } : null;
     // HU-14: el técnico abre Mis tickets; HU-34: el Jefe de Metrología abre Correlativos (solo si lo mira como jefe)
@@ -132,5 +140,5 @@ export function conLeidas(lista: readonly Notificacion[], leidas: ReadonlySet<nu
  * Avisos que corresponden a la pestaña Aprobaciones del jefe: lo que un técnico le pide decidir (visto bueno de salida, llegada forzada, reemplazo de equipo, ensayo con error crítico,
  * evidencia forzada y equipo nuevo por aprobar). «Leer todo» en Aprobaciones marca estos avisos como leídos (las aprobaciones siguen pendientes hasta decidirlas).
  */
-const TIPOS_APROBACION: readonly string[] = ['autorizacion_solicitud', 'llegada_forzada_solicitud', 'reemplazo_solicitud', 'ensayo_critico', 'evidencia_forzada', 'equipo_nuevo'];
+const TIPOS_APROBACION: readonly string[] = ['autorizacion_solicitud', 'llegada_forzada_solicitud', 'reemplazo_solicitud', 'cierre_solicitud', 'ensayo_critico', 'evidencia_forzada', 'equipo_nuevo'];
 export const esAvisoDeAprobacion = (tipo: string): boolean => TIPOS_APROBACION.includes(tipo);

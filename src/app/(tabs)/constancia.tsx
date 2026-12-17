@@ -8,6 +8,7 @@ import { ErrorApi } from '@/api/cliente';
 import { firmarConstancia, generarConstancia, obtenerConstanciaConRespaldo, obtenerEnlaceFirma, type Constancia, type EnlaceFirma, type Trazos } from '@/api/firmas';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
+import { CierreAnticipado } from '@/componentes/CierreAnticipado';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
 import { ModalEnlaceFirma } from '@/componentes/ModalEnlaceFirma';
@@ -35,7 +36,8 @@ import {
  * HU-17 — "Constancia de servicio". Datos del cliente y de los equipos intervenidos; "Firma cliente" (lienzo + nombre), "Formato físico" (opcional, foto del papel),
  * "Generar constancia" (se habilita con la firma del cliente) y "Listado de informes". Si al generarla todo está firmado, el servicio queda CERRADO (el back arma el PDF y,
  * si está activado, lo envía al correo del contacto); si falta un responsable se muestra "Falta una firma" con "Seguir en lista de informes". El envío por correo y el PDF los
- * decide el servidor: aquí solo se muestra su estado. Generar exige conexión (guardar la constancia sin señal queda pendiente).
+ * decide el servidor: aquí solo se muestra su estado. Con objetivos sin terminar, "Terminar y cerrar el servicio" pide la aprobación de Jefatura (`CierreAnticipado`).
+ * Generar exige conexión (guardar la constancia sin señal queda pendiente).
  */
 export default function PantallaConstancia() {
   const { sesion } = useSesion();
@@ -296,6 +298,7 @@ export default function PantallaConstancia() {
               </Pressable>
             </View>
             <Text style={estilos.ayuda}>{ayudaGenerar(c.firmada, c.enlaceEnviado)}</Text>
+            {!c.cerradaEn && c.completos < c.informes && <CierreAnticipado idOs={idOs} />}
           </>
         )}
       </ScrollView>
@@ -444,7 +447,8 @@ function Resultado({ k, cerrado, idOs, ocupado, error, onTerminar }: { k: Consta
       )}
 
       {!cerrado && !!error && <Aviso tipo="error" mensaje={error} />}
-      {!cerrado && c.puedeGenerar && (
+      {!cerrado && c.completos < c.informes && <CierreAnticipado idOs={idOs} />}
+      {!cerrado && c.puedeGenerar && c.completos >= c.informes && (
         <Pressable onPress={onTerminar} disabled={ocupado} style={[estilos.boton, estilos.botonOscuro, ocupado && { opacity: 0.45 }]} accessibilityRole="button" testID="terminar-cierre">
           {ocupado ? <ActivityIndicator color={colores.blanco} /> : <Text style={estilos.botonPrimarioTexto}>Terminar y cerrar el servicio</Text>}
         </Pressable>

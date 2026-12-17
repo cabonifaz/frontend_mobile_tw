@@ -32,6 +32,7 @@ const icono: Record<TipoAprobacion, keyof typeof Ionicons.glyphMap> = {
   ensayo: 'speedometer-outline',
   gasto: 'receipt-outline',
   reemplazo: 'swap-horizontal-outline',
+  cierre: 'lock-closed-outline',
 };
 
 export default function PantallaAprobaciones() {

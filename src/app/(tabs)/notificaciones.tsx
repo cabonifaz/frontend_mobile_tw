@@ -39,6 +39,7 @@ import { perfilDe } from '@/utilidades/perfil';
  * con el filtro Críticas (`?filtro=criticas`).
  */
 type IconoIon =
+  | 'lock-closed-outline'
   | 'checkmark-circle'
   | 'close-circle'
   | 'shield-checkmark-outline'
@@ -67,6 +68,9 @@ const iconos: Record<TipoNotificacion, { nombre: IconoIon; color: string }> = {
   reemplazo_solicitud: { nombre: 'swap-horizontal-outline', color: colores.naranja },
   reemplazo_aprobado: { nombre: 'checkmark-circle', color: colores.verde },
   reemplazo_rechazado: { nombre: 'close-circle', color: colores.rojo },
+  cierre_solicitud: { nombre: 'lock-closed-outline', color: colores.naranja },
+  cierre_aprobado: { nombre: 'checkmark-circle', color: colores.verde },
+  cierre_rechazado: { nombre: 'close-circle', color: colores.rojo },
   correlativo: { nombre: 'ribbon-outline', color: colores.primario },
   correlativo_asignado: { nombre: 'ribbon-outline', color: colores.primario },
   correlativo_solicitado: { nombre: 'paper-plane-outline', color: colores.primario },
