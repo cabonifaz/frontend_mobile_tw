@@ -68,6 +68,18 @@ export interface DatosInforme {
   formato?: 'mantenimiento' | 'servicio';
   trabajoCodigo?: string | null;
   trabajo?: string | null;
+  /** Solo en una OM, donde la hoja del PDF es el certificado. */
+  certificado?: DatosCertificado | null;
+}
+
+/** Lo propio del certificado de un equipo de una OM. Todo puede faltar mientras se calibra. */
+export interface DatosCertificado {
+  numero: string | null;
+  tipo: string | null;
+  temperatura: number | null;
+  humedad: number | null;
+  patron: string | null;
+  metodo: string | null;
 }
 
 export interface PasoChecklist {

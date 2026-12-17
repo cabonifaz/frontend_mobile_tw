@@ -530,3 +530,9 @@ El estado sale de qué marcaciones hay, no de cuántas (`SP_EstadoJornadaMovil`,
 Una OS entrega informes y una OM un certificado por equipo: en una OM la misma respuesta trae `certificados` (de `SP_ArmarBaseCertificadosOm`, los datos de la pestaña Certificados de la intranet) y la app los muestra con esa forma, esté o no finalizada.
 
 Con la orden `finalizada` o su constancia cerrada, la app muestra todo lo trabajado y no permite aprobar ni observar: `SP_AprobarInformeMovil` y `SP_ObservarInformeMovil` lo rechazan. En la intranet no cambia nada. Script: `database/_aplicar_orden_finalizada_solo_lectura.sql`.
+
+## Hoja de una OM: el certificado
+
+La hoja que se descarga de la cabecera depende del tipo de orden: en una OS es el informe (STW10-01 / STW11-01) y en una OM es el certificado de calibración (o la constancia de verificación, según el tipo de certificado del ticket). Lo dibujan `HojaCertificadoPdf` en el servidor y `hojaCertificadoHtml.ts` en la app, y sale por los mismos sitios: pre-informe, formato para llenar a mano, sin señal, Jefatura y firma del cliente.
+
+`SP_ObtenerCabeceraInformeMovil` devuelve para ello las columnas `cert_*` (N°, tipo, temperatura, humedad, patrón y método), que llegan en `datos.certificado`. Script: `database/_aplicar_certificado_om_hoja.sql` (antes de desplegar el back).

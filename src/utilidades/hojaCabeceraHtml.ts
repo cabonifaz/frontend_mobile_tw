@@ -1,4 +1,5 @@
 import type { CabeceraInforme } from '@/api/informe';
+import { documentoCertificado } from '@/utilidades/hojaCertificadoHtml';
 import { LOGO_TOTAL_WEIGHT } from '@/utilidades/logoTotalWeight';
 
 /**
@@ -182,8 +183,9 @@ export function escalaHoja(c: CabeceraInforme, enBlanco: boolean): number {
   return Math.max(0.5, Math.min(1, Math.floor((1030 / (950 + extra)) * 100) / 100));
 }
 
-/** El documento completo: encabezado y hoja, siempre en una sola página. */
+/** El documento completo, siempre en una sola página: el informe de la OS o, en una OM, el certificado. */
 export function documentoHoja(c: CabeceraInforme, marca: string, enBlanco: boolean, nota: string): string {
+  if (c.datos.tipoOrden === 'OM') return documentoCertificado(c, marca, enBlanco, nota);
   return `<!doctype html><html><head><meta charset="utf-8"><style>
     @page { size: A4; margin: 30px; }
     body { font-family: Helvetica, Arial, sans-serif; font-size: 11px; color: #0F172A; margin: 0; }
