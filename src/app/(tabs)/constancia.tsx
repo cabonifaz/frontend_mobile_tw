@@ -6,8 +6,11 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
 import { firmarConstancia, generarConstancia, obtenerConstanciaConRespaldo, obtenerEnlaceFirma, type Constancia, type EnlaceFirma, type Trazos } from '@/api/firmas';
+import { pendientesJornada } from '@/api/colaJornada';
+import { obtenerJornadaConRespaldo } from '@/api/jornada';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
+import { Boton } from '@/componentes/Boton';
 import { CierreAnticipado } from '@/componentes/CierreAnticipado';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
@@ -18,6 +21,7 @@ import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { fechaCorta } from '@/utilidades/formato';
+import { conPendientes } from '@/utilidades/jornada';
 import {
   ayudaGenerar,
   etiquetaEnvio,
@@ -55,6 +59,7 @@ export default function PantallaConstancia() {
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
   const [actualizada, setActualizada] = useState<Constancia | null>(null);
   const [enlace, setEnlace] = useState<EnlaceFirma | null>(null);
+  const [recordarSalida, setRecordarSalida] = useState(false);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('Servicio no válido.', 400, 1);
@@ -127,11 +132,28 @@ export default function PantallaConstancia() {
     }
   }
 
-  async function generar() {
+  /** ¿Le falta marcar la salida de planta de hoy? Si no se puede saber, no se le detiene. */
+  async function faltaSalidaDePlanta(): Promise<boolean> {
+    try {
+      const idUsuario = usuario?.idUsuario ?? 0;
+      const [r, pendientes] = await Promise.all([obtenerJornadaConRespaldo(token, idUsuario), pendientesJornada(idUsuario)]);
+      const j = conPendientes(r.datos, pendientes);
+      return j.estado !== 'finalizada' && (j.siguiente === 'salida_planta' || !j.marcaciones.some((m) => m.tipo === 'salida_planta'));
+    } catch {
+      return false;
+    }
+  }
+
+  async function generar(yaAvisado = false) {
     if (!c?.puedeGenerar || ocupado) return;
     setOcupado(true);
     setMensaje(null);
     try {
+      // Con todos los objetivos terminados esto cierra el servicio: antes se le recuerda marcar su salida
+      if (!yaAvisado && c.informes > 0 && c.completos >= c.informes && (await faltaSalidaDePlanta())) {
+        setRecordarSalida(true);
+        return;
+      }
       const r = await generarConstancia(token, idOs);
       setActualizada(r.constancia);
     } catch (e) {
@@ -302,6 +324,31 @@ export default function PantallaConstancia() {
           </>
         )}
       </ScrollView>
+
+      <Modal visible={recordarSalida} transparent animationType="fade" onRequestClose={() => setRecordarSalida(false)}>
+        <View style={estilos.recordatorioVelo}>
+          <View style={estilos.recordatorio} testID="recordatorio-salida">
+            <Ionicons name="exit-outline" size={46} color="#DB2777" style={{ alignSelf: 'center' }} />
+            <Text style={estilos.recordatorioTitulo}>Recuerda marcar tu salida de planta</Text>
+            <Text style={estilos.recordatorioTexto}>Ya terminaste los objetivos de esta orden y aún no registras la salida de planta en el Reloj marcador.</Text>
+            <Boton
+              titulo="Marcar salida de planta"
+              onPress={() => {
+                setRecordarSalida(false);
+                router.push('/reloj-marcador');
+              }}
+            />
+            <Boton
+              titulo="Cerrar el servicio y marcarla después"
+              variante="secundario"
+              onPress={() => {
+                setRecordarSalida(false);
+                void generar(true);
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
 
       <ModalEnlaceFirma
         enlace={c?.firmada ? null : enlace}
@@ -486,6 +533,10 @@ function Fila({ k, v }: { k: string; v: string }) {
 }
 
 const estilos = StyleSheet.create({
+  recordatorioVelo: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', padding: 24 },
+  recordatorio: { backgroundColor: colores.tarjeta, borderRadius: 18, padding: 20, gap: 12, width: '100%', maxWidth: 420, alignSelf: 'center' },
+  recordatorioTitulo: { fontSize: 19, fontWeight: '800', color: colores.titulo, textAlign: 'center' },
+  recordatorioTexto: { fontSize: 14, lineHeight: 20, color: colores.textoSecundario, textAlign: 'center' },
   area: { flex: 1, backgroundColor: colores.fondo },
   contenido: { paddingTop: 18, paddingBottom: 28, width: '100%', alignSelf: 'center' },
   tituloFila: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },

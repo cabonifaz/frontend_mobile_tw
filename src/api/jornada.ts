@@ -7,7 +7,7 @@ import type { ExtrasUbicacion } from './ubicacion';
 /**
  * HU-20 — Reloj marcador de jornada.
  *   GET  api/movil/jornada                 → SP_ObtenerJornadaMovil (la jornada de hoy, hora de Lima)
- *   POST api/movil/jornada/marcaciones     → SP_RegistrarMarcacionJornadaMovil (orden estricto, GPS, a tiempo / tardanza; idempotente)
+ *   POST api/movil/jornada/marcaciones     → SP_RegistrarMarcacionJornadaMovil (qué se puede marcar, GPS, a tiempo / tardanza; idempotente)
  *   POST api/movil/jornada/ubicacion       → SP_RegistrarUbicacionJornadaMovil (posición mientras la jornada está en curso; alimenta el mapa de la intranet)
  * El servidor decide el orden, la hora válida y la puntualidad; la app solo muestra y guarda sin conexión (ver colaJornada.ts).
  */
@@ -47,7 +47,7 @@ export interface Jornada {
   fecha: string;
   ahoraUtc: string;
   estado: EstadoJornada;
-  /** El único paso habilitado (null cuando la jornada terminó). */
+  /** El paso sugerido (null cuando la jornada terminó). Cuáles se pueden marcar: `pasosDeJornada` en utilidades/jornada. */
   siguiente: TipoMarcacion | null;
   /** "HH:mm". */
   inicioProgramado: string;

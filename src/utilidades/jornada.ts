@@ -99,13 +99,45 @@ export function textoPuntualidad(p: Puntualidad | null | undefined, minutos?: nu
 
 // ── Estado de la jornada ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** El estado según cuántas marcaciones hay: la misma tabla que SP_EstadoJornadaMovil. */
-export function estadoDeCantidad(n: number): EstadoJornada {
-  return n <= 0 ? 'sin_iniciar' : n === 1 ? 'en_labores' : n === 2 ? 'en_refrigerio' : n === 3 ? 'en_labores' : n === 4 ? 'salio_planta' : 'finalizada';
+/** El estado según qué marcaciones hay (no cuántas: refrigerio y salida van en cualquier orden). La misma regla que SP_EstadoJornadaMovil. */
+export function estadoDeMarcas(tipos: readonly TipoMarcacion[]): EstadoJornada {
+  const hay = (t: TipoMarcacion) => tipos.includes(t);
+  if (hay('fin_labores')) return 'finalizada';
+  if (hay('inicio_refrigerio') && !hay('fin_refrigerio')) return 'en_refrigerio';
+  if (hay('salida_planta')) return 'salio_planta';
+  return hay('inicio_labores') ? 'en_labores' : 'sin_iniciar';
 }
 
-export function siguienteDeCantidad(n: number): TipoMarcacion | null {
-  return n >= 0 && n < ORDEN_PASOS.length ? ORDEN_PASOS[n] : null;
+/** El paso sugerido, igual que el servidor. */
+export function siguienteDeMarcas(tipos: readonly TipoMarcacion[]): TipoMarcacion | null {
+  const hay = (t: TipoMarcacion) => tipos.includes(t);
+  if (hay('fin_labores')) return null;
+  if (!hay('inicio_labores')) return 'inicio_labores';
+  if (hay('inicio_refrigerio') && !hay('fin_refrigerio')) return 'fin_refrigerio';
+  if (hay('salida_planta')) return 'fin_labores';
+  return hay('inicio_refrigerio') ? 'salida_planta' : 'inicio_refrigerio';
+}
+
+/**
+ * Los pasos que se pueden marcar ahora (la misma regla que SP_RegistrarMarcacionJornadaMovil): primero el inicio de labores; desde ahí el refrigerio (opcional) y la
+ * salida de planta en cualquier orden; durante el refrigerio solo terminarlo; el fin de labores exige la salida. `otraSalida` = el servidor pide otra salida de planta
+ * porque hay otro servicio en ejecución.
+ */
+export function pasosHabilitados(tipos: readonly TipoMarcacion[], otraSalida = false): TipoMarcacion[] {
+  const hay = (t: TipoMarcacion) => tipos.includes(t);
+  if (hay('fin_labores')) return [];
+  if (!hay('inicio_labores')) return ['inicio_labores'];
+  if (hay('inicio_refrigerio') && !hay('fin_refrigerio')) return ['fin_refrigerio'];
+  const pasos: TipoMarcacion[] = hay('inicio_refrigerio') ? [] : ['inicio_refrigerio'];
+  if (!hay('salida_planta') || otraSalida) pasos.push('salida_planta');
+  else pasos.push('fin_labores');
+  return pasos;
+}
+
+/** Los pasos habilitados en esta jornada (ya con lo guardado en el teléfono, si hubiera). */
+export function pasosDeJornada(j: Jornada): TipoMarcacion[] {
+  const tipos = j.marcaciones.map((m) => m.tipo);
+  return pasosHabilitados(tipos, tipos.includes('salida_planta') && j.siguiente === 'salida_planta');
 }
 
 export function textoEstado(e: EstadoJornada, minutosLabores?: number | null): string {
@@ -156,8 +188,8 @@ export function conPendientes(j: Jornada, pendientes: readonly PendienteDeJornad
   const marcaciones: Marcacion[] = [...j.marcaciones];
   for (const p of [...pendientes].sort((a, b) => a.capturadoEn.localeCompare(b.capturadoEn))) {
     if (marcaciones.some((m) => m.tipo === p.tipo)) continue;
-    // Solo se suma el paso que sigue: un pendiente fuera de orden no cuenta (el servidor lo rechazaría)
-    if (p.tipo !== siguienteDeCantidad(marcaciones.length)) continue;
+    // Solo se suma un paso que se pueda marcar: un pendiente fuera de lugar no cuenta (el servidor lo rechazaría)
+    if (!pasosHabilitados(marcaciones.map((m) => m.tipo)).includes(p.tipo)) continue;
     const ms = Date.parse(p.capturadoEn);
     const pt = p.tipo === 'inicio_labores' ? puntualidadIngreso(ms, j.inicioProgramado, j.toleranciaMin) : null;
     marcaciones.push({
@@ -176,8 +208,8 @@ export function conPendientes(j: Jornada, pendientes: readonly PendienteDeJornad
   }
   // Sin marcaciones guardadas en el teléfono se respeta lo que calculó el servidor (puede habilitar otra salida de planta si hay otro servicio en ejecución)
   if (marcaciones.length === j.marcaciones.length) return j;
-  const n = marcaciones.length;
-  return { ...j, marcaciones, estado: estadoDeCantidad(n), siguiente: siguienteDeCantidad(n) };
+  const tipos = marcaciones.map((m) => m.tipo);
+  return { ...j, marcaciones, estado: estadoDeMarcas(tipos), siguiente: siguienteDeMarcas(tipos) };
 }
 
 // ── Cronómetros ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, type Href } from 'expo-router';
@@ -32,7 +32,7 @@ import { MenuJefatura } from '@/componentes/MenuJefatura';
  *  - Indicadores dinámicos desde la BD: servicios asignados, y en Viáticos y Gastos el saldo por rendir y los gastos en revisión.
  *  - Banner "Próximo Hit" con el servicio en curso o el más cercano.
  *  Sin "Online · Sincronizado", sin tarjeta de sincronización y sin botón de refresh.
- *  Los indicadores se actualizan al abrir el menú y al deslizar hacia abajo.
+ *  Los indicadores se actualizan al abrir el menú, cada vez que se vuelve a él y al deslizar hacia abajo.
  *  Sin conexión (HU-01 · modo offline): se muestran los últimos indicadores guardados en el teléfono
  *  con un aviso "Sin conexión" y la app reintenta sola cada 30 s hasta que vuelve la señal.
  */
@@ -60,6 +60,15 @@ function MenuCampo() {
     ]);
     return { resumen: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
   });
+
+  // Al volver al menú se vuelve a consultar: un servicio recién concluido deja de salir como asignado o en curso
+  const primeraVez = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (primeraVez.current) primeraVez.current = false;
+      else void recargar();
+    }, [recargar]),
+  );
 
   // HU-21: progreso guardado en el teléfono (contador de la tarjeta y aviso al abrir la app)
   const idUsuario = usuario?.idUsuario ?? 0;

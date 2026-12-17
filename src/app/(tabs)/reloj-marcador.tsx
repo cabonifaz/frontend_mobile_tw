@@ -28,6 +28,7 @@ import {
   horaLima,
   jornadaVacia,
   pasoDe,
+  pasosDeJornada,
   porcentajeRefrigerio,
   puntualidadIngreso,
   refrigerioTranscurridoSeg,
@@ -40,7 +41,7 @@ import {
 
 /**
  * HU-20 — Reloj marcador de jornada. Reloj digital (hora de Lima) con el estado de la jornada y el horario programado; cinco botones de colores —Inicio de labores,
- * Inicio y Fin de refrigerio, Salida de planta y Fin de labores— de los que solo se habilita el siguiente. Cada marcación se confirma con la hora, el GPS y, en
+ * Inicio y Fin de refrigerio, Salida de planta y Fin de labores—: con el inicio marcado quedan libres el refrigerio y la salida (`pasosDeJornada`). Cada marcación se confirma con la hora, el GPS y, en
  * el ingreso, si es a tiempo o tardanza; queda en «Actividad del día» y, al terminar la jornada, en un resumen. Sin conexión la marcación se guarda en el teléfono
  * con su hora y GPS y se envía sola al volver la señal. Mientras la jornada está en curso la app envía la posición (monitor de campo) y el técnico se ve en el
  * mapa del Seguimiento Operativo de la intranet.
@@ -187,7 +188,7 @@ export default function PantallaRelojMarcador() {
 
             {PASOS.map((p) => {
               const hecha = j.marcaciones.find((m) => m.tipo === p.tipo);
-              const habilitado = j.siguiente === p.tipo;
+              const habilitado = pasosDeJornada(j).includes(p.tipo);
               return (
                 <Pressable
                   key={p.tipo}

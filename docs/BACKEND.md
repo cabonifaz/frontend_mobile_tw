@@ -515,3 +515,8 @@ En una OS, la pestaña Detalle Serv. de la cabecera cambia con el tipo de equipo
 | `GET / PUT api/movil/aprobaciones/cierres/{id}` `{ aprobar, comentario }` | `SP_ObtenerAprobacionDetalleMovil` / `SP_ResolverCierreOsMovil` | `orden_servicio`, `programacion`, `os_equipo`, `cierre_os_solicitud` |
 
 Pedir el cierre no cambia la orden. Al aprobarlo, la OS y sus programaciones activas quedan `finalizada` (no se puede retomar) y un equipo en ejecución queda pausado. Script: `database/_aplicar_cierre_os_aprobacion.sql`.
+
+## Reloj marcador: qué se puede marcar
+
+Primero `inicio_labores`. Desde ahí quedan libres `inicio_refrigerio` (opcional) y `salida_planta`, en cualquier orden. Durante el refrigerio solo se acepta `fin_refrigerio`. `fin_labores` exige la salida de planta.
+El estado sale de qué marcaciones hay, no de cuántas (`SP_EstadoJornadaMovil`, `SP_ArmarSeguimientoOperativo` y `utilidades/jornada.ts` en la app). `siguiente` es solo el paso sugerido. Script: `database/_aplicar_reloj_marcador_libre.sql`.
