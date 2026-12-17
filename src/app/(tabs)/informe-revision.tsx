@@ -5,10 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
-import { aprobarInforme, obtenerInformeRevision, observarInforme, urlEvidenciaInforme } from '@/api/informesRevision';
+import { aprobarInforme, obtenerInformeRevision, obtenerOrdenRevision, observarInforme, urlEvidenciaInforme } from '@/api/informesRevision';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { OrdenTrabajada } from '@/componentes/OrdenTrabajada';
 import { ReproductorVideo } from '@/componentes/ReproductorVideo';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
@@ -34,6 +35,7 @@ import {
  * procedimiento y firmas) y las evidencias del informe. Dos decisiones, ambas con registro en el historial del informe y aviso al técnico:
  *  · Aprobar y liberar — solo con las validaciones obligatorias completas; el informe queda revisado (cerrado) y sigue a conformidad. Lo valida el back.
  *  · Observar — motivo, secciones afectadas, qué corregir y plazo; el informe pasa a "en corrección" y el técnico recibe la solicitud en su app.
+ * Con la OS / OM finalizada es solo de lectura: muestra todo lo trabajado en la orden (`OrdenTrabajada`) y no ofrece Aprobar ni Observar (se hace en la intranet; el back también lo bloquea).
  * Se abre desde Informes por revisar (?id=).
  */
 export default function PantallaInformeRevision() {
@@ -47,8 +49,9 @@ export default function PantallaInformeRevision() {
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('El informe indicado no es válido.', 400, 1);
-    const [detalle, cargos] = await Promise.all([obtenerInformeRevision(tk, id), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
-    return { detalle, cargos };
+    // La orden es un complemento: si no llega, el informe se muestra igual
+    const [detalle, cargos, orden] = await Promise.all([obtenerInformeRevision(tk, id), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined), obtenerOrdenRevision(tk, id).catch(() => null)]);
+    return { detalle, cargos, orden };
   }, params.id ?? '');
 
   const [modal, setModal] = useState<'observar' | 'aprobar' | null>(null);
@@ -66,6 +69,8 @@ export default function PantallaInformeRevision() {
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Jefe de Área';
   const det = datos?.detalle ?? null;
   const c = det?.cabecera ?? null;
+  const orden = datos?.orden ?? null;
+  const soloLectura = !!orden?.finalizada;
   const evidencias = det?.evidencias ?? [];
   const visor = visorPos !== null ? (evidencias[visorPos] ?? null) : null;
   const et = c ? etiquetaInforme({ estado: c.estado, slaVencido: c.slaVencido }) : null;
@@ -123,7 +128,7 @@ export default function PantallaInformeRevision() {
             <Ionicons name="arrow-back" size={24} color={colores.titulo} />
           </Pressable>
           <Text style={[estilos.titulo, { fontSize: d.tituloPantalla }]} accessibilityRole="header">
-            Revisar informe
+            {soloLectura ? 'Orden finalizada' : 'Revisar informe'}
           </Text>
         </View>
         {!!c && <Text style={estilos.subtitulo}>{[c.cliente, c.numeroOs].filter(Boolean).join(' · ')}</Text>}
@@ -134,6 +139,8 @@ export default function PantallaInformeRevision() {
           <Aviso tipo="error" mensaje={error ?? 'No se pudo cargar el informe.'} />
         ) : (
           <>
+            {soloLectura && !!orden && <OrdenTrabajada orden={orden} idInformeActual={id} alElegir={(otro) => router.setParams({ id: String(otro) })} />}
+
             {/* Resumen */}
             <View style={estilos.tarjeta} testID="informe-resumen">
               <View style={estilos.cabecera}>
@@ -386,13 +393,13 @@ export default function PantallaInformeRevision() {
               </View>
             )}
 
-            {abierto && !resultado && !!c.motivoBloqueo && !c.puedeAprobar && (
+            {abierto && !soloLectura && !resultado && !!c.motivoBloqueo && !c.puedeAprobar && (
               <View style={{ marginTop: 14 }} testID="informe-bloqueo">
                 <Aviso tipo="info" mensaje={c.motivoBloqueo} />
               </View>
             )}
 
-            {abierto && !resultado && (c.puedeObservar || c.puedeAprobar) && (
+            {abierto && !soloLectura && !resultado && (c.puedeObservar || c.puedeAprobar) && (
               <View style={estilos.botones}>
                 <View style={{ flex: 1 }}>
                   <Boton titulo="Observar" variante="secundario" onPress={abrirObservar} deshabilitado={!c.puedeObservar} />

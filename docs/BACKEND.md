@@ -520,3 +520,11 @@ Pedir el cierre no cambia la orden. Al aprobarlo, la OS y sus programaciones act
 
 Primero `inicio_labores`. Desde ahí quedan libres `inicio_refrigerio` (opcional) y `salida_planta`, en cualquier orden. Durante el refrigerio solo se acepta `fin_refrigerio`. `fin_labores` exige la salida de planta.
 El estado sale de qué marcaciones hay, no de cuántas (`SP_EstadoJornadaMovil`, `SP_ArmarSeguimientoOperativo` y `utilidades/jornada.ts` en la app). `siguiente` es solo el paso sugerido. Script: `database/_aplicar_reloj_marcador_libre.sql`.
+
+## Informes y Certificados: OS / OM finalizada en solo lectura
+
+| Endpoint | SP | Tablas |
+|---|---|---|
+| `GET api/movil/jefatura/informes/{id}/orden` | `SP_ObtenerOrdenRevisionMovil` | `orden_servicio`, `os_equipo`, `informe_tecnico`, `os_constancia` |
+
+Con la orden `finalizada` o su constancia cerrada, la app muestra todo lo trabajado y no permite aprobar ni observar: `SP_AprobarInformeMovil` y `SP_ObservarInformeMovil` lo rechazan. En la intranet no cambia nada. Script: `database/_aplicar_orden_finalizada_solo_lectura.sql`.

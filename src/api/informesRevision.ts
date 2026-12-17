@@ -4,7 +4,7 @@ import { solicitar } from './cliente';
 /**
  * HU-33 — Revisión de informes técnicos (Jefe de Área).
  * Backend: GET api/movil/jefatura/informes?grupo=&busqueda= · GET …/informes/{id} · GET …/informes/{id}/evidencias/{idEvidencia}/archivo
- *          · PUT …/informes/{id}/observar · PUT …/informes/{id}/aprobar
+ *          · GET …/informes/{id}/orden (todo lo trabajado en su OS / OM → SP_ObtenerOrdenRevisionMovil) · PUT …/informes/{id}/observar · PUT …/informes/{id}/aprobar
  *   → SP_ObtenerInformesRevisionMovil, SP_ObtenerInformeRevisionMovil, SP_ObtenerArchivoEvidenciaInformeMovil, SP_ObservarInformeMovil, SP_AprobarInformeMovil.
  * Mismas reglas que la intranet (Revisión Técnica HU-56 a HU-59: SP_ArmarBaseInformes y SP_RegistrarRevisionInforme) con el alcance de la app: las áreas que ven todo
  * (Gerencia, Operaciones, Administración, TI, SSOMA, Calidad, Comercial y los Administradores) y el Supervisor de Servicio Técnico / Metrología solo los informes de su área.
@@ -173,6 +173,37 @@ export interface DetalleInformeRevision {
   recomendaciones?: TextoRevision[];
 }
 
+/** Un equipo de la OS / OM, con su informe si ya se generó. */
+export interface EquipoOrdenRevision {
+  idInforme: number | null;
+  numeroInforme: string | null;
+  equipo: string | null;
+  codigoEquipo: string | null;
+  trabajo: string | null;
+  estadoEjecucion: string | null;
+  responsable: string | null;
+  firmado: boolean;
+}
+
+/** Todo lo trabajado en la OS / OM de un informe. Con `finalizada`, en la app solo se ve: se modifica o aprueba en la intranet. */
+export interface OrdenRevision {
+  numeroOs: string;
+  finalizada: boolean;
+  cliente: string | null;
+  sede: string | null;
+  tecnico: string | null;
+  fechaEjecucion: string | null;
+  horaLlegada: string | null;
+  horaFin: string | null;
+  equipos: number;
+  informes: number;
+  firmados: number;
+  /** "yyyy-MM-ddTHH:mm:ss" (hora de Lima). */
+  constanciaFirmadaEn: string | null;
+  constanciaCerradaEn: string | null;
+  detalle: EquipoOrdenRevision[];
+}
+
 export interface ObservarInforme {
   motivo: string;
   secciones: string[];
@@ -203,6 +234,12 @@ export async function obtenerInformesRevision(token: string, grupo: GrupoInforme
 export async function obtenerInformeRevision(token: string, idInforme: number): Promise<DetalleInformeRevision> {
   if (entorno.usarMock) return mockInformes.detalle(idInforme);
   return (await solicitar<DetalleInformeRevision>(`${base}/${encodeURIComponent(String(idInforme))}`, { token })).datos!;
+}
+
+/** GET …/informes/{id}/orden: la OS / OM del informe con todos sus equipos. */
+export async function obtenerOrdenRevision(token: string, idInforme: number): Promise<OrdenRevision> {
+  if (entorno.usarMock) return mockInformes.orden(idInforme);
+  return (await solicitar<OrdenRevision>(`${base}/${encodeURIComponent(String(idInforme))}/orden`, { token })).datos!;
 }
 
 /** Foto o video de una evidencia del informe (con `cuadro`, la miniatura del video), para <Image source={{ uri, headers }} />. */
@@ -370,6 +407,20 @@ const mockInformes = {
       ],
       observaciones: [{ texto: 'Celda C2 con deriva', detalle: 'Se recomienda cambio en el próximo mantenimiento.' }],
       recomendaciones: [{ texto: 'Calibrar en 6 meses', detalle: null }],
+    };
+  },
+  async orden(idInforme: number): Promise<OrdenRevision> {
+    await esperar(300);
+    const i = informesDemo.find((x) => x.idInforme === idInforme) ?? informesDemo[0];
+    const finalizada = i.estado === 'aprobado';
+    return {
+      numeroOs: i.numeroOs ?? 'OS-DEMO', finalizada, cliente: i.cliente, sede: 'Planta principal', tecnico: i.tecnico, fechaEjecucion: '2026-11-17',
+      horaLlegada: '08:10', horaFin: finalizada ? '11:40' : null, equipos: 2, informes: 1, firmados: 1,
+      constanciaFirmadaEn: finalizada ? '2026-11-17T11:35:00' : null, constanciaCerradaEn: finalizada ? '2026-11-17T11:38:00' : null,
+      detalle: [
+        { idInforme: i.idInforme, numeroInforme: i.numeroInforme, equipo: i.equipo, codigoEquipo: i.codigoTw, trabajo: 'Mantenimiento preventivo', estadoEjecucion: 'ejecutado', responsable: 'Rosa Quispe', firmado: true },
+        { idInforme: null, numeroInforme: null, equipo: 'Balanza de sobremesa', codigoEquipo: 'BAL-099', trabajo: 'Calibración', estadoEjecucion: 'pendiente', responsable: null, firmado: false },
+      ],
     };
   },
   async observar(idInforme: number, d: ObservarInforme) {
