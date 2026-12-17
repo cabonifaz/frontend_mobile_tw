@@ -527,4 +527,6 @@ El estado sale de qué marcaciones hay, no de cuántas (`SP_EstadoJornadaMovil`,
 |---|---|---|
 | `GET api/movil/jefatura/informes/{id}/orden` | `SP_ObtenerOrdenRevisionMovil` | `orden_servicio`, `os_equipo`, `informe_tecnico`, `os_constancia` |
 
+Una OS entrega informes y una OM un certificado por equipo: en una OM la misma respuesta trae `certificados` (de `SP_ArmarBaseCertificadosOm`, los datos de la pestaña Certificados de la intranet) y la app los muestra con esa forma, esté o no finalizada.
+
 Con la orden `finalizada` o su constancia cerrada, la app muestra todo lo trabajado y no permite aprobar ni observar: `SP_AprobarInformeMovil` y `SP_ObservarInformeMovil` lo rechazan. En la intranet no cambia nada. Script: `database/_aplicar_orden_finalizada_solo_lectura.sql`.

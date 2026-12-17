@@ -139,7 +139,7 @@ export default function PantallaInformeRevision() {
           <Aviso tipo="error" mensaje={error ?? 'No se pudo cargar el informe.'} />
         ) : (
           <>
-            {soloLectura && !!orden && <OrdenTrabajada orden={orden} idInformeActual={id} alElegir={(otro) => router.setParams({ id: String(otro) })} />}
+            {!!orden && (soloLectura || orden.esMetrologia) && <OrdenTrabajada orden={orden} idInformeActual={id} alElegir={(otro) => router.setParams({ id: String(otro) })} />}
 
             {/* Resumen */}
             <View style={estilos.tarjeta} testID="informe-resumen">

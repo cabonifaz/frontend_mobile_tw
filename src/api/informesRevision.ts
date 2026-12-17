@@ -185,9 +185,34 @@ export interface EquipoOrdenRevision {
   firmado: boolean;
 }
 
+/** El certificado de un equipo de una OM. Se sube y se envía desde la intranet: en la app solo se ve. */
+export interface CertificadoOrdenRevision {
+  idInforme: number | null;
+  codigoEquipo: string | null;
+  equipo: string | null;
+  serie: string | null;
+  /** creado | asignado | finalizado */
+  estado: string | null;
+  tipoCertificado: string | null;
+  numeroCertificado: string | null;
+  nombreArchivo: string | null;
+  subidoPor: string | null;
+  emitidoEn: string | null;
+  inicioCalibracion: string | null;
+  finCalibracion: string | null;
+  metrologo: string | null;
+  enviadoEn: string | null;
+  subido: boolean;
+  enCalibracion: boolean;
+  listoParaSubir: boolean;
+}
+
 /** Todo lo trabajado en la OS / OM de un informe. Con `finalizada`, en la app solo se ve: se modifica o aprueba en la intranet. */
 export interface OrdenRevision {
   numeroOs: string;
+  /** true = orden de metrología: en vez de informes entrega un certificado por equipo. */
+  esMetrologia?: boolean;
+  certificados?: CertificadoOrdenRevision[];
   finalizada: boolean;
   cliente: string | null;
   sede: string | null;
@@ -413,7 +438,17 @@ const mockInformes = {
     await esperar(300);
     const i = informesDemo.find((x) => x.idInforme === idInforme) ?? informesDemo[0];
     const finalizada = i.estado === 'aprobado';
+    const esMetrologia = (i.numeroOs ?? '').startsWith('OM');
     return {
+      esMetrologia,
+      certificados: esMetrologia
+        ? [{
+            idInforme: i.idInforme, codigoEquipo: i.codigoTw, equipo: i.equipo, serie: 'SERIE-DEMO', estado: 'finalizado', tipoCertificado: 'Certificado de calibración',
+            numeroCertificado: 'CC-0001-2026', nombreArchivo: 'CC-0001-2026.xlsx', subidoPor: 'Usuario Demo', emitidoEn: '2026-11-18T09:40:00',
+            inicioCalibracion: '2026-11-17T08:20:00', finCalibracion: '2026-11-17T11:30:00', metrologo: i.tecnico, enviadoEn: null,
+            subido: true, enCalibracion: false, listoParaSubir: false,
+          }]
+        : [],
       numeroOs: i.numeroOs ?? 'OS-DEMO', finalizada, cliente: i.cliente, sede: 'Planta principal', tecnico: i.tecnico, fechaEjecucion: '2026-11-17',
       horaLlegada: '08:10', horaFin: finalizada ? '11:40' : null, equipos: 2, informes: 1, firmados: 1,
       constanciaFirmadaEn: finalizada ? '2026-11-17T11:35:00' : null, constanciaCerradaEn: finalizada ? '2026-11-17T11:38:00' : null,
