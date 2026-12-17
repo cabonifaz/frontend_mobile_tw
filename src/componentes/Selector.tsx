@@ -17,11 +17,13 @@ interface Props {
   onCambio: (valor: string) => void;
   /** Muestra un buscador dentro de la lista (útil con muchas opciones). */
   conBusqueda?: boolean;
+  /** Se ve como lista desplegable, pero no se abre (solo lectura). */
+  deshabilitado?: boolean;
   testID?: string;
 }
 
 /** Lista desplegable a pantalla completa: se elige una opción de una lista cerrada (marca, tipo de equipo…). */
-export function Selector({ etiqueta, placeholder, opciones, valor, onCambio, conBusqueda = false, testID }: Props) {
+export function Selector({ etiqueta, placeholder, opciones, valor, onCambio, conBusqueda = false, deshabilitado = false, testID }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [buscar, setBuscar] = useState('');
   const elegida = opciones.find((o) => o.valor === valor);
@@ -40,8 +42,10 @@ export function Selector({ etiqueta, placeholder, opciones, valor, onCambio, con
       <Text style={estilos.etiqueta}>{etiqueta}</Text>
       <Pressable
         onPress={() => setAbierto(true)}
-        style={estilos.campo}
+        disabled={deshabilitado}
+        style={[estilos.campo, deshabilitado && { opacity: 0.55 }]}
         accessibilityRole="button"
+        accessibilityState={{ disabled: deshabilitado }}
         accessibilityLabel={etiqueta}
         testID={testID}
       >

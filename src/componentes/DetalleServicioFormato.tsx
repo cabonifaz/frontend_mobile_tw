@@ -95,14 +95,7 @@ export function DetalleServicioFormato(p: Props) {
 
   return (
     <>
-      {editable ? (
-        <Selector etiqueta="Tipo de equipo" placeholder="Elige el tipo de equipo" opciones={TIPOS_FORMATO} valor={tipo} onCambio={(v) => p.onFormato({ tipo: v as TipoFormato })} testID="tipo-formato" />
-      ) : (
-        <View>
-          <Text style={estilos.ayuda}>Tipo de equipo</Text>
-          <Text style={estilos.checkTexto}>{TIPOS_FORMATO.find((t) => t.valor === tipo)?.texto}</Text>
-        </View>
-      )}
+      <Selector etiqueta="Tipo de equipo" placeholder="Elige el tipo de equipo" opciones={TIPOS_FORMATO} valor={tipo} onCambio={(v) => p.onFormato({ tipo: v as TipoFormato })} deshabilitado={!editable} testID="tipo-formato" />
 
       {tipo === 'determinadora' && (
         <View style={estilos.tarjeta}>
@@ -123,10 +116,8 @@ export function DetalleServicioFormato(p: Props) {
             opciones={[{ valor: 'analogicas', texto: 'Analógicas' }, { valor: 'digitales', texto: 'Digitales' }]} />
           <Opciones etiqueta="Tipo de balanza" editable={editable} valor={formato.tipoBalanza ?? 'estandar'} onCambio={(v) => p.onFormato({ tipoBalanza: v })}
             opciones={[{ valor: 'estandar', texto: 'Estándar' }, { valor: 'multiplataforma', texto: 'Multiplataforma' }]} />
-          {editable ? (
-            <Selector etiqueta="Cantidad de celdas" placeholder="Elige la cantidad" opciones={Array.from({ length: MAX_CELDAS }, (_, i) => ({ valor: String(i + 1), texto: String(i + 1) }))}
-              valor={String(p.cantidadCeldas)} onCambio={(v) => p.onCantidadCeldas(Number(v))} testID="cantidad-celdas" />
-          ) : null}
+          <Selector etiqueta="Cantidad de celdas" placeholder="Elige la cantidad" opciones={Array.from({ length: MAX_CELDAS }, (_, i) => ({ valor: String(i + 1), texto: String(i + 1) }))}
+              valor={String(p.cantidadCeldas)} onCambio={(v) => p.onCantidadCeldas(Number(v))} deshabilitado={!editable} testID="cantidad-celdas" />
         </View>
       )}
 
