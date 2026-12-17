@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { obtenerIngresos, type IngresoEquipo } from '@/api/ingresoEquipos';
+import { obtenerIngresos, verificarEquipoExistente, type EquipoAgregado, type IngresoEquipo } from '@/api/ingresoEquipos';
 import { agregarEquipoPorQrConfirmando } from '@/utilidades/agregarEquipoQr';
 import { ErrorApi } from '@/api/cliente';
 import { buscarEquipoPorQr, obtenerObjetivos, type ObjetivoEquipo, type Objetivos } from '@/api/ruta';
@@ -24,8 +24,8 @@ import { filtrarEquipos } from '@/utilidades/objetivos';
  * HU-22 — Ingreso de equipos (OS) (Menú → Ingreso de Equipos OS).
  *  - Se elige la OS (las programadas y la que está en curso); el resumen muestra cuántos equipos de la OS ya se ingresaron.
  *  - Se busca el equipo a mano (N/S, código, COD TW, marca, modelo, ubicación) o se escanea su QR / código de barras.
- *  - QR de un equipo que NO está en la lista pero sí registrado para el mismo cliente: se agrega a la OS y se abre su ficha.
- *    Si no existe para el cliente, se ofrece registrarlo como equipo nuevo (NEW).
+ *  - QR de un equipo que NO está en la lista pero sí registrado para el mismo cliente: el técnico elige a qué objetivo de la OS va dirigido
+ *    (Jefatura aprueba el cambio). Sin objetivos por terminar se agrega como objetivo nuevo. Si no existe para el cliente, se ofrece registrarlo como equipo nuevo (NEW).
  *  - «Equipo nuevo» (manual) abre el formulario de la HU-07: queda en BORRADOR hasta que se valide en la intranet.
  *  - Cada equipo muestra REGISTRADO (con su estado y hora), POR REGISTRAR o BORRADOR. Uno ya ingresado se bloquea.
  * La lista de equipos y el QR son los de HU-07; sin la llegada registrada (Hard Stop de HU-06) el servidor avisa y no entrega equipos.
@@ -44,6 +44,8 @@ export default function PantallaIngresoEquipo() {
   /** Código escaneado que no es de ningún equipo del cliente: se ofrece registrarlo como equipo nuevo. */
   const [sinEquipo, setSinEquipo] = useState<string | null>(null);
   const [recarga, setRecarga] = useState(0);
+  /** Equipo escaneado que no está en la lista: espera a que el técnico elija su objetivo. */
+  const [porAsignar, setPorAsignar] = useState<{ codigo: string; equipo: EquipoAgregado } | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setBuscar(texto.trim()), 250);
@@ -85,6 +87,8 @@ export default function PantallaIngresoEquipo() {
   const hechos = datos ? contarIngresados(datos.objetivos.equipos, new Set(ingresos.keys())) : 0;
   const porcentaje = total > 0 ? Math.round((hechos / total) * 100) : 0;
   const osActual = lista.find((s) => s.idOs === idOs) ?? null;
+  /** Objetivos a los que se puede dirigir un equipo escaneado: los que no están terminados. */
+  const asignables = (datos?.objetivos.equipos ?? []).filter((e) => e.estado !== 'completado');
 
   const irAFicha = (idOsEquipo: number, qr = false) =>
     router.push({ pathname: '/ingreso-equipo-activo', params: { id: String(idOs), eq: String(idOsEquipo), ...(qr ? { qr: '1' } : {}) } } as unknown as Href);
@@ -124,18 +128,12 @@ export default function PantallaIngresoEquipo() {
         return irAFicha(e.idOsEquipo, true);
       }
       try {
-        const nuevo = await agregarEquipoPorQrConfirmando(sesion.token, idOs, osActual?.numeroOs ?? '', codigo);
-        if (!nuevo) {
-          setMensaje({ tipo: 'info', texto: 'No se agregó el equipo a la OS.' });
+        if (asignables.length > 0) {
+          // Primero se comprueba que el código sirva para esta OS; después se pregunta a qué objetivo va
+          setPorAsignar({ codigo, equipo: await verificarEquipoExistente(sesion.token, idOs, codigo) });
           return;
         }
-        if (nuevo.requiereAprobacion) {
-          setMensaje({ tipo: 'info', texto: nuevo.mensaje ?? 'Solicitud enviada a Jefatura.' });
-          return;
-        }
-        setRecarga((n) => n + 1);
-        setMensaje({ tipo: 'info', texto: `${nuevo.codigoTw} no estaba en la lista: se agregó a esta OS.` });
-        return irAFicha(nuevo.idOsEquipo, true);
+        await agregar(codigo);
       } catch (err) {
         if (err instanceof Error && /equipo nuevo/i.test(err.message)) {
           setSinEquipo(codigo);
@@ -145,6 +143,31 @@ export default function PantallaIngresoEquipo() {
       }
     } catch (err) {
       setMensaje({ tipo: 'error', texto: err instanceof Error ? err.message : 'No se pudo leer el código.' });
+    } finally {
+      setLeyendo(false);
+    }
+  }
+
+  async function agregar(codigo: string, objetivo?: ObjetivoEquipo) {
+    if (!sesion) return;
+    const nuevo = await agregarEquipoPorQrConfirmando(sesion.token, idOs, osActual?.numeroOs ?? '', codigo, objetivo ? { idOsEquipo: objetivo.idOsEquipo, numero: objetivo.numero } : undefined);
+    if (!nuevo) return setMensaje({ tipo: 'info', texto: 'No se agregó el equipo a la OS.' });
+    if (nuevo.requiereAprobacion) return setMensaje({ tipo: 'info', texto: nuevo.mensaje ?? 'Solicitud enviada a Jefatura.' });
+    setRecarga((n) => n + 1);
+    setMensaje({ tipo: 'info', texto: `${nuevo.codigoTw} no estaba en la lista: se agregó a esta OS.` });
+    irAFicha(nuevo.idOsEquipo, true);
+  }
+
+  async function elegirObjetivo(objetivo: ObjetivoEquipo) {
+    const pendiente = porAsignar;
+    setPorAsignar(null);
+    if (!pendiente) return;
+    setMensaje(null);
+    setLeyendo(true);
+    try {
+      await agregar(pendiente.codigo, objetivo);
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: err instanceof Error ? err.message : 'No se pudo enviar la solicitud.' });
     } finally {
       setLeyendo(false);
     }
@@ -321,6 +344,45 @@ export default function PantallaIngresoEquipo() {
         )}
       </ScrollView>
       <CamaraApp visible={escaner} modo="qr" onCerrar={() => setEscaner(false)} onQr={(c) => void alLeerQr(c)} />
+      <Modal visible={!!porAsignar} animationType="slide" onRequestClose={() => setPorAsignar(null)}>
+        <SafeAreaView style={estilos.area}>
+          <ScrollView contentContainerStyle={[estilos.contenido, { paddingHorizontal: d.margen, maxWidth: d.anchoMaximo }]}>
+            <View style={estilos.tituloFila}>
+              <Pressable onPress={() => setPorAsignar(null)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancelar">
+                <Ionicons name="close" size={26} color={colores.titulo} />
+              </Pressable>
+              <Text style={estilos.titulo} accessibilityRole="header">
+                ¿Para qué objetivo es?
+              </Text>
+            </View>
+            {!!porAsignar && (
+              <View style={estilos.resumen}>
+                <Text style={estilos.seccion}>EQUIPO ESCANEADO</Text>
+                <Text style={estilos.osNumero}>{porAsignar.equipo.codigoTw}</Text>
+                <Text style={estilos.linea}>
+                  {[[porAsignar.equipo.marca, porAsignar.equipo.modelo].filter(Boolean).join(' '), porAsignar.equipo.numSerie ? `N/S ${porAsignar.equipo.numSerie}` : null].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            )}
+            <Text style={estilos.nota}>Elige el objetivo de {osActual?.numeroOs || 'la OS'} cuyo lugar va a ocupar. Jefatura debe aprobar el cambio.</Text>
+            {asignables.map((e) => (
+              <Pressable key={e.idOsEquipo} onPress={() => void elegirObjetivo(e)} accessibilityRole="button" style={estilos.tarjeta} testID={`ingreso-objetivo-${e.idOsEquipo}`}>
+                <View style={[estilos.franja, { backgroundColor: colores.primario }]} />
+                <View style={estilos.tarjetaCuerpo}>
+                  <View style={estilos.cabecera}>
+                    <Text style={estilos.nombre}>Objetivo {e.numero} · {[e.codigoCliente ?? e.codigoTw, e.nombre].filter(Boolean).join(' · ')}</Text>
+                    <Ionicons name="chevron-forward" size={18} color={colores.textoTenue} />
+                  </View>
+                  <Text style={estilos.linea}>{[[e.marca, e.modelo].filter(Boolean).join(' '), e.ubicacion].filter(Boolean).join(' · ')}</Text>
+                  {(e.estado !== 'por_iniciar' || ingresos.has(e.idOsEquipo)) && (
+                    <Text style={[estilos.linea, { color: colores.amarilloTexto }]}>Ya tiene trabajo registrado: si se aprueba, empieza de cero.</Text>
+                  )}
+                </View>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }

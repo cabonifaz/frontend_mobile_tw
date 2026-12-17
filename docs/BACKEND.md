@@ -499,3 +499,9 @@ En una OS, la pestaña Detalle Serv. de la cabecera cambia con el tipo de equipo
 - Lo propio del tipo viaja en `detalle.formato` de `GET` y `PUT .../cabecera-informe` (`FormatoEquipoInformeMovilDto`) y se guarda dentro de `informe_tecnico.detalle_servicio`: no necesita migración.
 - El tipo del formato no es la clasificación del equipo (`CLASIFICACION_EQUIPO`): la clasificación solo lo preselecciona.
 - Ensayos y Calibración: mientras no haya lecturas, la forma de plato arranca con la elegida en Detalle Serv. de una determinadora de humedad.
+
+## Ingreso de equipos: objetivo de destino y datos de pesaje
+
+- QR de un equipo fuera de la lista: la app pide elegir el objetivo y llama a `POST api/movil/servicios/{idOs}/ingresos/agregar?objetivo={idOsEquipo}` (solicitud de reemplazo para Jefatura).
+- `POST api/movil/servicios/{idOs}/equipos/nuevo` acepta además, todos opcionales: `idOsEquipoObjetivo`, `capacidad`, `divisionEscala`, `divisionVerificacion` (número con unidad `mg|g|kg|t`, p. ej. `30 kg`). Con `idOsEquipoObjetivo` no crea un objetivo: crea la solicitud de reemplazo y responde `requiereAprobacion = true`.
+- Tablas: `equipo_cliente` (`alcance_maximo`, `division_minima`, `division_verif`, `division_verif_igual`) y `reemplazo_equipo_os`. SP: `SP_RegistrarEquipoNuevoMovil`, `SP_ResolverReemplazoEquipoMovil` (aprueba un equipo en borrador registrado en esa OS), `SP_PesosEquipo` (en un equipo registrado en campo manda su propia capacidad). Script: `database/_aplicar_ingreso_equipo_objetivo.sql`.

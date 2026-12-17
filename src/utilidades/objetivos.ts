@@ -145,6 +145,40 @@ export function conObjetivoPrimero(equipos: ObjetivoEquipo[], numero: number | n
   return [...equipos].sort((a, b) => Number(b.numero === numero) - Number(a.numero === numero) || a.numero - b.numero);
 }
 
+export const UNIDADES_PESO = ['mg', 'g', 'kg', 't'] as const;
+export type UnidadPeso = (typeof UNIDADES_PESO)[number];
+export interface PesoEquipoNuevo {
+  valor: string;
+  unidad: UnidadPeso;
+}
+
+const EN_GRAMOS: Record<UnidadPeso, number> = { mg: 0.001, g: 1, kg: 1000, t: 1_000_000 };
+const numeroDePeso = (p: PesoEquipoNuevo) => (/^\d+(\.\d+)?$/.test(p.valor) ? Number(p.valor) : NaN);
+
+/** "30 kg", tal como lo espera el back; null si está vacío. */
+export function textoPeso(p: PesoEquipoNuevo): string | null {
+  return p.valor ? `${p.valor} ${p.unidad}` : null;
+}
+
+/** Capacidad, d y e del equipo nuevo. Con `obligatorios` no pueden quedar vacíos (una pesa no los lleva). Vacío = todo bien. */
+export function validarPesosEquipoNuevo(
+  d: { capacidad: PesoEquipoNuevo; escala: PesoEquipoNuevo; verificacion: PesoEquipoNuevo },
+  obligatorios: boolean,
+): Partial<Record<'capacidad' | 'escala' | 'verificacion', string>> {
+  const e: Partial<Record<'capacidad' | 'escala' | 'verificacion', string>> = {};
+  const nombres = { capacidad: 'la capacidad de pesaje', escala: 'la división de escala (d)', verificacion: 'la división de verificación (e)' };
+  for (const k of ['capacidad', 'escala', 'verificacion'] as const) {
+    if (!d[k].valor) {
+      if (obligatorios) e[k] = `Ingresa ${nombres[k]}.`;
+    } else if (!(numeroDePeso(d[k]) > 0)) e[k] = 'Ingresa un número mayor que 0.';
+  }
+  const cap = numeroDePeso(d.capacidad) * EN_GRAMOS[d.capacidad.unidad];
+  for (const k of ['escala', 'verificacion'] as const) {
+    if (!e[k] && !e.capacidad && cap > 0 && numeroDePeso(d[k]) * EN_GRAMOS[d[k].unidad] >= cap) e[k] = 'Debe ser menor que la capacidad.';
+  }
+  return e;
+}
+
 /** Datos del formulario "Equipo nuevo" tal como los tiene la pantalla. */
 export interface DatosEquipoNuevo {
   numeroSerie: string;

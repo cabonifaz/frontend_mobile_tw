@@ -413,6 +413,12 @@ export interface NuevoEquipo {
   ubicacion: string;
   /** URI de la foto de la placa tomada con la cámara de la app (nunca de la galería). */
   fotoUri: string;
+  /** Objetivo al que va dirigido: se pide el reemplazo a Jefatura. Sin valor se agrega como objetivo nuevo. */
+  idOsEquipoObjetivo?: number | null;
+  /** Capacidad máxima, división de escala (d) y de verificación (e), con su unidad: "30 kg", "5 g". */
+  capacidad?: string | null;
+  divisionEscala?: string | null;
+  divisionVerificacion?: string | null;
 }
 
 export interface ResultadoEquipoNuevo {
@@ -425,6 +431,8 @@ export interface ResultadoEquipoNuevo {
   /** Reintento: ya lo había registrado este técnico. */
   yaRegistrado: boolean;
   notificados: number;
+  /** Iba dirigido a un objetivo: la OS no cambia hasta que Jefatura apruebe el reemplazo. */
+  requiereAprobacion?: boolean;
 }
 
 export async function obtenerOpcionesEquipoNuevo(token: string, idOs: number): Promise<OpcionesEquipoNuevo> {
@@ -447,6 +455,10 @@ export async function registrarEquipoNuevo(token: string, idOs: number, e: Nuevo
   form.append('modelo', e.modelo.trim());
   form.append('idSuministro', String(e.idSuministro));
   form.append('ubicacion', e.ubicacion.trim());
+  if (e.idOsEquipoObjetivo) form.append('idOsEquipoObjetivo', String(e.idOsEquipoObjetivo));
+  if (e.capacidad) form.append('capacidad', e.capacidad);
+  if (e.divisionEscala) form.append('divisionEscala', e.divisionEscala);
+  if (e.divisionVerificacion) form.append('divisionVerificacion', e.divisionVerificacion);
   await agregarArchivo(form, 'foto', e.fotoUri, 'placa.jpg', 'image/jpeg');
   const r = await solicitar<ResultadoEquipoNuevo>(conVisita(`${ruta(idOs)}/equipos/nuevo`, await visitaDe(idOs)), { token, metodo: 'POST', cuerpo: form });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
