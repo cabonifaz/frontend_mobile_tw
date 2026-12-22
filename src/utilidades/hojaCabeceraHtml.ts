@@ -110,7 +110,7 @@ export function hojaCabecera(c: CabeceraInforme, enBlanco: boolean): string {
   };
   const fechas = `<table class="g">${dato('Fecha del servicio', fechaCorta(d.fecha))}${dato('Hora Inicial', t(d.horaInicio))}${dato('Hora Final', t(d.horaFin))}</table>`;
   const firmas = `<div class="dos firmas"><div><div class="firma"></div><div class="rotulo cen">Técnico responsable</div><div>Nombre: ${t(d.tecnico)}</div></div>
-    <div><div class="firma"></div><div class="rotulo cen">Cliente (Firma y Sello)</div><div>Nombre: ${t(d.responsableNombre)}</div><div>Cargo: ${t(d.responsableCargo)}</div><div>Teléfono: ${t(d.responsableTelefono)}</div></div></div>`;
+    <div><div class="firma"></div><div class="rotulo cen">Cliente (Firma y Sello)</div>${['Nombre:', 'Cargo:', 'Teléfono:'].map((e) => `<div style="display:flex;align-items:flex-end;height:14px"><span>${e}&nbsp;</span><span style="flex:1;border-bottom:0.5px solid #1f3a8a;height:11px"></span></div>`).join('')}</div></div>`;
   const cierre = mant
     ? `<div class="nopart dos"><div style="flex:8"><div class="dos"><div style="flex:1">${fechas}</div><div class="sticker" style="flex:1"><div class="rotulo">¿El sticker fue pegado?</div><div>(Llenado por cliente)</div>${casilla('Sí', false)}${casilla('No', false)}</div></div>${firmas}</div>
         <div style="flex:4">${comercial(['CONFORME', 'REGULARIZAR', 'PRESUPUESTAR'], false)}</div></div>`
