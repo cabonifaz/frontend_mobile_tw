@@ -53,6 +53,7 @@ import {
   type GrupoExcentricidad,
 } from '@/utilidades/ensayos';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
+import { posicionesPorTipo, tipoFormatoDe, type FormatoEquipo } from '@/utilidades/formatoEquipo';
 import { MAX_DECIMALES_ESPEC, textoDeNumero, validarEspecificacion } from '@/utilidades/especificacionEquipo';
 import { TEXTO_EN_TELEFONO, ensayosConPendientes, pendienteDe } from '@/utilidades/trabajoPendiente';
 
@@ -91,10 +92,13 @@ export default function PantallaEnsayos() {
     ]);
     // Sin lecturas todavía: la forma de plato puede venir elegida desde Detalle Serv. (determinadora de humedad)
     const sinLecturas = !r.datos.cabecera.finalizado && r.datos.pesaje.length === 0 && r.datos.excentricidad.length === 0;
-    const formato = sinLecturas
-      ? await obtenerCabeceraInformeConRespaldo(token, usuario?.idUsuario ?? 0, idOs, idOsEquipo).then((x) => x.datos.detalle.formato ?? null, () => null)
-      : null;
-    return { ensayos: r.datos, sinLecturas, formato, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
+    // La cabecera del informe dice el tipo de equipo y sus celdas: de ahí salen las posiciones de la excentricidad (una por celda en plataforma y camiones)
+    const informe = await obtenerCabeceraInformeConRespaldo(token, usuario?.idUsuario ?? 0, idOs, idOsEquipo).then(
+      (x) => ({ tipoOrden: x.datos.datos.tipoOrden as string, tipoEquipo: x.datos.detalle.tipoEquipo, celdas: x.datos.detalle.celdas.length, formato: (x.datos.detalle.formato ?? null) as FormatoEquipo | null }),
+      () => null,
+    );
+    const formato = sinLecturas ? (informe?.formato ?? null) : null;
+    return { ensayos: r.datos, sinLecturas, formato, informe, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
   }, `${params.id ?? ''}|${params.equipo ?? ''}|${enviadas}`);
   const cargando = cargandoServidor || !cargado;
 
@@ -111,6 +115,18 @@ export default function PantallaEnsayos() {
   }, [reemplazo, datos, pendientes]);
   const enTelefono = pendienteDe(pendientes, 'ensayos') !== null;
   const c = ensayos?.cabecera;
+
+  // Posiciones de la excentricidad según el tipo de equipo (informe de mantenimiento / OS): una por celda en plataforma y camiones; el resto, las de la forma del plato.
+  // Lo elegido en la cabecera sin enviar manda sobre lo del servidor.
+  const posicionesTipo = useMemo(() => {
+    const inf = datos?.informe;
+    if (!inf || inf.tipoOrden === 'OM') return null;
+    const det = (pendienteDe(pendientes, 'cabecera')?.cuerpo as GuardarCabecera | undefined)?.detalle;
+    const formato: FormatoEquipo = { ...(inf.formato ?? {}), ...(det?.formato ?? {}) };
+    const tipo = tipoFormatoDe(formato, det?.tipoEquipo ?? inf.tipoEquipo);
+    const celdas = det ? det.celdas.length : inf.celdas;
+    return posicionesPorTipo(tipo, formato.cantidadCeldas ?? (celdas > 0 ? celdas : 4));
+  }, [datos, pendientes]);
 
   return (
     <SafeAreaView style={estilos.area} edges={['top']}>
@@ -155,7 +171,8 @@ export default function PantallaEnsayos() {
           )}
           <Contenido
             idUsuario={usuario?.idUsuario ?? 0}
-            key={`${reemplazo?.version ?? 0}`}
+            key={`${reemplazo?.version ?? 0}-${posicionesTipo ?? 'forma'}`}
+            posicionesTipo={posicionesTipo}
             ensayos={ensayos}
             token={sesion?.token ?? ''}
             idOs={idOs}
@@ -176,8 +193,7 @@ export default function PantallaEnsayos() {
 
 type Mensaje = { tipo: 'error' | 'info'; texto: string } | null;
 
-function agrupar(ensayos: Ensayos, forma: FormaPlato): GrupoExcentricidad[] {
-  const n = posicionesDe(forma);
+function agrupar(ensayos: Ensayos, n: number): GrupoExcentricidad[] {
   const porGrupo = new Map<number, GrupoExcentricidad>();
   for (const l of ensayos.excentricidad) {
     const g = porGrupo.get(l.grupo) ?? { carga: formatoMiles(l.carga).replace(/,/g, ''), lecturas: Array<string>(n).fill('') };
@@ -196,6 +212,8 @@ function Contenido(props: {
   margen: number;
   anchoMaximo: number;
   onActualizado: (e: Ensayos, reiniciar: boolean) => void;
+  /** Posiciones de excentricidad que fija el tipo de equipo (una por celda); null = las de la forma del plato. */
+  posicionesTipo: number | null;
 }) {
   const { ensayos } = props;
   const c = ensayos.cabecera;
@@ -217,9 +235,9 @@ function Contenido(props: {
       : [{ carga: '', indicacion: '' }], // la primera vez no hay cargas puestas: las digita el técnico
   );
   const [grupos, setGrupos] = useState<GrupoExcentricidad[]>(() => {
-    const g = agrupar(ensayos, formaInicial);
+    const g = agrupar(ensayos, props.posicionesTipo ?? posicionesDe(formaInicial));
     if (g.length > 0) return g;
-    return [{ carga: '', lecturas: Array<string>(posicionesDe(formaInicial)).fill('') }];
+    return [{ carga: '', lecturas: Array<string>(props.posicionesTipo ?? posicionesDe(formaInicial)).fill('') }];
   });
   const [tab, setTab] = useState<'pesaje' | 'excentricidad'>('pesaje');
   const [abierto, setAbierto] = useState<number | null>(0);
@@ -247,7 +265,7 @@ function Contenido(props: {
   const pendientes = criticos.filter((k) => !aceptados.includes(claveError(k)));
   const sinAceptar = pendientes.length > 0;
   const estaAceptado = criticos.length > 0 && !sinAceptar;
-  const bloqueo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, !sinAceptar);
+  const bloqueo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, !sinAceptar, props.posicionesTipo);
   // Corregir / repetir / llamar actúan sobre el error que sigue sin aceptar (si ya están todos aceptados, sobre cualquiera)
   const enfoque = sinAceptar ? pendientes : criticos;
   const puede = c.puedeRegistrar && c.evaluable;
@@ -263,8 +281,8 @@ function Contenido(props: {
     const e = ensayosPropuestos(l, medicion, unidad);
     // Sin forma marcada en la hoja se mantiene la de pantalla, salvo que traiga más posiciones de las que esa forma admite
     const posicionesLeidas = Math.max(0, ...e.excentricidad.map((g) => g.lecturas.reduce<number>((n, x, i) => (x === null ? n : i + 1), 0)));
-    const f: FormaPlato = l.ensayos.formaPlato ?? (posicionesLeidas > posicionesDe(forma) ? 'rectangular' : forma);
-    const n = posicionesDe(f);
+    const f: FormaPlato = l.ensayos.formaPlato ?? (posicionesLeidas > posicionesDe(forma, props.posicionesTipo) ? 'rectangular' : forma);
+    const n = posicionesDe(f, props.posicionesTipo);
     const texto = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
     const hayEnPantalla = pesaje.some((p) => p.carga.trim() || p.indicacion.trim()) || grupos.some((g) => g.carga.trim() || g.lecturas.some((x) => x.trim()));
     if (hayEnPantalla && !(await confirmar('Usar los datos del informe', 'Se reemplazarán las lecturas que tienes en pantalla. Aún no se guarda nada.', 'Reemplazar', false))) return;
@@ -285,7 +303,7 @@ function Contenido(props: {
 
   function cambiarForma(f: FormaPlato) {
     setForma(f);
-    const n = posicionesDe(f);
+    const n = posicionesDe(f, props.posicionesTipo);
     setGrupos((gs) => gs.map((g) => ({ ...g, lecturas: Array.from({ length: n }, (_, i) => g.lecturas[i] ?? '') })));
   }
 
@@ -296,6 +314,7 @@ function Contenido(props: {
     if (pes.some((p) => p.carga === null) || ecc.some((g) => g.carga === null)) return null;
     return {
       formaPlato: forma,
+      posiciones: props.posicionesTipo ?? undefined,
       pesaje: pes.map((p) => ({ carga: p.carga as number, indicacion: p.indicacion })),
       excentricidad: ecc.map((g) => ({ carga: g.carga as number, lecturas: g.lecturas })),
       motivoErrorCritico: motivoError,
@@ -601,8 +620,8 @@ function Contenido(props: {
                         />
                         <Text style={estilos.cargaPruebaK}>{unidad}</Text>
                       </View>
-                      <Plato forma={forma} />
-                      <Text style={estilos.platoTexto}>{textoPosiciones(forma)}</Text>
+                      <Plato forma={forma} porCelda={props.posicionesTipo} />
+                      <Text style={estilos.platoTexto}>{textoPosiciones(forma, props.posicionesTipo)}</Text>
                       <TablaEncabezado columnas={['Pos.', 'Indicación I', 'Error E', 'EMP']} posicion />
                       {g.lecturas.map((l, pi) => (
                         <FilaTabla
@@ -642,7 +661,7 @@ function Contenido(props: {
               <Pressable
                 onPress={() => {
                   const sugerida = cargaExcentricidadSugerida(espec.capMaxima, grupos.length + 1);
-                  setGrupos((gs) => [...gs, { carga: sugerida ? String(sugerida) : '', lecturas: Array<string>(posicionesDe(forma)).fill('') }]);
+                  setGrupos((gs) => [...gs, { carga: sugerida ? String(sugerida) : '', lecturas: Array<string>(posicionesDe(forma, props.posicionesTipo)).fill('') }]);
                   setAbierto(grupos.length);
                 }}
                 style={estilos.agregarGrupo}
@@ -966,12 +985,24 @@ const PUNTOS: Record<FormaPlato, { x: number; y: number }[]> = {
   triangular: [{ x: 50, y: 58 }, { x: 50, y: 14 }, { x: 14, y: 86 }, { x: 86, y: 86 }],
 };
 
-function Plato({ forma }: { forma: FormaPlato }) {
+/** Una posición por celda de carga: en dos filas (esquinas en plataforma; a lo largo de la plataforma en camiones). */
+function puntosPorCelda(n: number): { x: number; y: number }[] {
+  const columnas = n <= 2 ? n : Math.ceil(n / 2);
+  const filas = n <= 2 ? 1 : 2;
+  return Array.from({ length: n }, (_, i) => {
+    const fila = Math.floor(i / columnas);
+    const col = i % columnas;
+    return { x: columnas === 1 ? 50 : 14 + (72 * col) / (columnas - 1), y: filas === 1 ? 50 : fila === 0 ? 24 : 76 };
+  });
+}
+
+function Plato({ forma, porCelda }: { forma: FormaPlato; porCelda?: number | null }) {
+  const puntos = porCelda != null ? puntosPorCelda(porCelda) : PUNTOS[forma];
   return (
     <View style={estilos.plato}>
-      <View style={[estilos.platoFondo, forma === 'circular' && { borderRadius: 999, width: 150, alignSelf: 'center' }, forma === 'triangular' && { width: 190, alignSelf: 'center' }]}>
-        {PUNTOS[forma].map((p, i) => (
-          <View key={i} style={[estilos.punto, { left: `${p.x}%`, top: `${p.y}%`, backgroundColor: i === 0 ? colores.primarioOscuro : colores.primario }]}>
+      <View style={[estilos.platoFondo, porCelda == null && forma === 'circular' && { borderRadius: 999, width: 150, alignSelf: 'center' }, porCelda == null && forma === 'triangular' && { width: 190, alignSelf: 'center' }]}>
+        {puntos.map((p, i) => (
+          <View key={i} style={[estilos.punto, { left: `${p.x}%`, top: `${p.y}%`, backgroundColor: i === 0 && porCelda == null ? colores.primarioOscuro : colores.primario }]}>
             <Text style={estilos.puntoTexto}>{i + 1}</Text>
           </View>
         ))}

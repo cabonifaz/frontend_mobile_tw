@@ -180,7 +180,7 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
   const porTipo = cab?.datos.tipoOrden !== 'OM';
   const formato: FormatoEquipo = { ...(det?.formato ?? {}), ...(ed.formato ?? {}) };
   const tipoFormato = tipoFormatoDe(formato, tipoEquipo);
-  const cantidadCeldas = ed.cantidadCeldas ?? (det && det.celdas.length > 0 ? det.celdas.length : 4);
+  const cantidadCeldas = ed.cantidadCeldas ?? det?.formato?.cantidadCeldas ?? (det && det.celdas.length > 0 ? det.celdas.length : 4);
   const detalleTocado = ed.tipoEquipo !== undefined || ed.celdas !== undefined || ed.suma !== undefined || ed.comp !== undefined || ed.anillos !== undefined || ed.checks !== undefined || ed.formato !== undefined || ed.cantidadCeldas !== undefined;
   const recs = ed.recs ?? (cab?.recomendaciones.map((r) => r.titulo) ?? []);
   const sinRecs = ed.sinRecs ?? cab?.sinRecomendaciones ?? false;
@@ -227,7 +227,7 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
       const k = comp.trim() ? leerLectura(comp) : null;
       if ((suma.trim() && s === null) || (comp.trim() && k === null)) return 'Las pruebas por sumatoria y por comparación deben ser números.';
       if (porTipo) {
-        const f = formatoParaGuardar(tipoFormato, formato);
+        const f = formatoParaGuardar(tipoFormato, { ...formato, cantidadCeldas });
         if (typeof f === 'string') return f;
         const renglones = renglonesDe(tipoFormato);
         const conSumatoria = renglones.some((r) => r.clase === 'sumatoria');

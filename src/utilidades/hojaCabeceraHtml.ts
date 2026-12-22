@@ -1,4 +1,5 @@
 import type { CabeceraInforme } from '@/api/informe';
+import { posicionesPorTipo, tipoFormatoDe } from '@/utilidades/formatoEquipo';
 import { documentoCertificado } from '@/utilidades/hojaCertificadoHtml';
 import { LOGO_TOTAL_WEIGHT } from '@/utilidades/logoTotalWeight';
 
@@ -52,7 +53,18 @@ export function encabezadoHoja(c: CabeceraInforme, marca: string, nota: string =
     <div class="doc">${d.generado && d.numeroInforme ? `N° ${esc(d.numeroInforme)}` : 'N° se asigna al generar'}</div></div></div>`;
 }
 
+/** Posiciones de excentricidad que fija el tipo de equipo (una por celda: plataforma 4, camiones las que tenga); null = las 5 de siempre. Misma regla que `HojaCabeceraPdf` del servidor. */
+function posicionesExcentricidad(c: CabeceraInforme): number | null {
+  if (!esMantenimiento(c)) return null;
+  const f = c.detalle.formato;
+  return posicionesPorTipo(tipoFormatoDe(f, c.detalle.tipoEquipo), f?.cantidadCeldas ?? (c.detalle.celdas.length > 0 ? c.detalle.celdas.length : 4));
+}
+
 function ensayos(c: CabeceraInforme, enBlanco: boolean): string {
+  const porCelda = posicionesExcentricidad(c);
+  const posiciones = porCelda ?? 5;
+  // Hasta 6 columnas por fila; si pasan, se reparten en filas parejas
+  const porFila = posiciones <= 6 ? posiciones : Math.ceil(posiciones / Math.ceil(posiciones / 6));
   const pesaje = enBlanco ? [] : c.pruebasGenerales.pesaje;
   const exc = enBlanco ? [] : c.pruebasGenerales.excentricidad;
   const tablasPesaje = Array.from({ length: Math.max(1, Math.ceil(pesaje.length / 5)) }, (_, n) => {
@@ -62,11 +74,20 @@ function ensayos(c: CabeceraInforme, enBlanco: boolean): string {
   }).join('');
   const tablasExc = Array.from({ length: Math.max(1, exc.length) }, (_, n) => {
     const g = exc[n];
-    return `<table class="g"><tr><td colspan="5" class="rt">c ( ${g ? num(g.carga) : ''} )</td></tr><tr>${[1, 2, 3, 4, 5].map((i) => `<td class="c rt">${i}</td>`).join('')}</tr>
-      <tr>${[1, 2, 3, 4, 5].map((i) => `<td class="c">${num(g?.lecturas.find((l) => l.orden === i)?.indicacion)}</td>`).join('')}</tr></table>`;
+    const filas: string[] = [];
+    for (let inicio = 1; inicio <= posiciones; inicio += porFila) {
+      const cols = Array.from({ length: porFila }, (_, k) => inicio + k);
+      filas.push(`<tr>${cols.map((i) => `<td class="c rt">${i <= posiciones ? i : ''}</td>`).join('')}</tr>
+      <tr>${cols.map((i) => `<td class="c">${i <= posiciones ? num(g?.lecturas.find((l) => l.orden === i)?.indicacion) : ''}</td>`).join('')}</tr>`);
+    }
+    return `<table class="g"><tr><td colspan="${porFila}" class="rt">c ( ${g ? num(g.carga) : ''} )</td></tr>${filas.join('')}</table>`;
   }).join('');
   // Dónde va cada posición de carga sobre el plato: 1 al centro y 2-3-4-5 en las esquinas
-  const croquis = '<div class="croquis"><div><span>2</span><span>5</span></div><div class="cen">1</div><div><span>3</span><span>4</span></div></div>';
+  const columnas = porCelda === null ? 0 : porCelda <= 2 ? porCelda : Math.ceil(porCelda / 2);
+  const croquis =
+    porCelda === null
+      ? '<div class="croquis"><div><span>2</span><span>5</span></div><div class="cen">1</div><div><span>3</span><span>4</span></div></div>'
+      : `<div class="croquis">${Array.from({ length: Math.ceil(porCelda / columnas) }, (_, f) => `<div style="justify-content:space-around">${Array.from({ length: Math.min(columnas, porCelda - f * columnas) }, (_, k) => `<span>${f * columnas + k + 1}</span>`).join('')}</div>`).join('')}</div>`;
   return `<div class="dos nopart"><div style="flex:11"><div class="rotulo">ENSAYO DE PESAJE</div>${tablasPesaje}</div><div style="flex:9"><div class="exc"><span class="rotulo">ENSAYO DE EXCENTRICIDAD</span>${croquis}</div>${tablasExc}</div></div>`;
 }
 

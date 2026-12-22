@@ -83,6 +83,8 @@ export interface GuardarEnsayos {
   motivoErrorCritico?: string;
   /** Cierra la etapa (exige todo completo y, con error crítico, el motivo). */
   finalizar: boolean;
+  /** Posiciones de excentricidad por carga cuando el tipo de equipo lleva una por celda (plataforma, camiones); sin valor rigen las de la forma del plato. */
+  posiciones?: number;
 }
 
 const ruta = (idOs: number, idOsEquipo: number) =>

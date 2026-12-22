@@ -14,13 +14,14 @@ export const FORMAS: { valor: FormaPlato; texto: string }[] = [
 ];
 
 /** Posiciones de excentricidad según la forma del plato (la 1 es el centro). */
-export function posicionesDe(forma: FormaPlato): number {
-  return forma === 'triangular' ? 4 : 5;
+export function posicionesDe(forma: FormaPlato, porCelda?: number | null): number {
+  return porCelda ?? (forma === 'triangular' ? 4 : 5);
 }
 
 /** "1 centro · 2 a 5 esquinas". */
-export function textoPosiciones(forma: FormaPlato): string {
-  const n = posicionesDe(forma);
+export function textoPosiciones(forma: FormaPlato, porCelda?: number | null): string {
+  const n = posicionesDe(forma, porCelda);
+  if (porCelda != null) return `${n} ${n === 1 ? 'posición' : 'posiciones'} · una por celda de carga`;
   return `1 centro · 2 a ${n} ${forma === 'rectangular' ? 'esquinas' : forma === 'circular' ? 'puntos' : 'vértices'}`;
 }
 
@@ -233,12 +234,12 @@ export function textoErrorCritico(c: ErrorCritico, unidad: string): string {
 }
 
 /** Mensaje bajo "Finalizar ensayo" cuando está bloqueado; null si se puede finalizar. */
-export function motivoNoFinaliza(clase: string | null, e: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[], forma: FormaPlato, aceptado: boolean): string | null {
+export function motivoNoFinaliza(clase: string | null, e: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[], forma: FormaPlato, aceptado: boolean, porCelda?: number | null): string | null {
   if (!clase || !e) return 'El equipo no tiene clase de exactitud o división e registradas.';
   const p = calcularPesaje(clase, e, pesaje);
   if (p.length === 0 || p.some((f) => !f.completa)) return 'Completa las lecturas de pesaje.';
   if (grupos.length === 0) return 'Agrega al menos una carga de excentricidad.';
-  const n = posicionesDe(forma);
+  const n = posicionesDe(forma, porCelda);
   for (let i = 0; i < grupos.length; i++) {
     const filas = calcularGrupo(clase, e, grupos[i]);
     if (filas.length < n || filas.some((f) => !f.completa)) return `Completa las ${n} posiciones de la carga ${i + 1}.`;

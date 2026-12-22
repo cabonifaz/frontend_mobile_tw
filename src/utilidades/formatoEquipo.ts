@@ -22,6 +22,8 @@ export interface FormatoEquipo {
   tipo?: TipoFormato | null;
   formaPlato?: FormaPlato | null;
   tipoCeldas?: 'analogicas' | 'digitales' | null;
+  /** Camiones: cuántas celdas de carga tiene (se guarda aunque aún no se hayan digitado los mV). */
+  cantidadCeldas?: number | null;
   tipoBalanza?: 'estandar' | 'multiplataforma' | null;
   sistemaLimitacion?: 'barra' | 'pernos' | null;
   burbujaNivelacion?: boolean | null;
@@ -106,6 +108,16 @@ export function celdasDe(tipo: TipoFormato, cantidad: number): number {
 }
 
 /**
+ * Posiciones de la prueba de excentricidad según el tipo de equipo: una por celda de carga. Plataforma = 4 y camiones = las celdas que tenga; el resto de
+ * tipos (unicelda, laboratorio, sobremesa, determinadora, otros) no la definen y conservan la de la forma del plato (5, o 4 en triangular).
+ */
+export function posicionesPorTipo(tipo: TipoFormato, cantidadCeldas: number): number | null {
+  if (tipo === 'plataforma') return celdasDe('plataforma', cantidadCeldas);
+  if (tipo === 'camiones') return Math.min(Math.max(Math.trunc(cantidadCeldas) || 0, 1), 12);
+  return null;
+}
+
+/**
  * Celdas (mV) que se guardan al elegir o cambiar el tipo de equipo. Un tipo que maneja celdas (unicelda 1, plataforma 4, camiones las que elija el técnico) se queda
  * con las suyas. Un tipo que no las maneja (laboratorio, sobremesa, determinadora, otros) conserva las que ya tenía el equipo: no las borra.
  */
@@ -119,6 +131,7 @@ export function formatoParaGuardar(tipo: TipoFormato, f: FormatoEquipo): Formato
   const salida: FormatoEquipo = { tipo };
   if (tipo === 'determinadora') salida.formaPlato = f.formaPlato ?? null;
   if (tipo === 'camiones') {
+    salida.cantidadCeldas = f.cantidadCeldas ?? null;
     salida.tipoCeldas = f.tipoCeldas ?? 'analogicas';
     salida.tipoBalanza = f.tipoBalanza ?? 'estandar';
     salida.sistemaLimitacion = f.sistemaLimitacion ?? 'barra';
