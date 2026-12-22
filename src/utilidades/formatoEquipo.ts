@@ -108,10 +108,11 @@ export function celdasDe(tipo: TipoFormato, cantidad: number): number {
 }
 
 /**
- * Posiciones de la prueba de excentricidad según el tipo de equipo: una por celda de carga. Plataforma = 4 y camiones = las celdas que tenga; el resto de
- * tipos (unicelda, laboratorio, sobremesa, determinadora, otros) no la definen y conservan la de la forma del plato (5, o 4 en triangular).
+ * Posiciones de la prueba de excentricidad según el tipo de equipo: una por celda de carga. Unicelda = 1, plataforma = 4 y camiones = las celdas que tenga; el resto
+ * de tipos (laboratorio, sobremesa, determinadora, otros) no la definen y conservan la de la forma del plato (5, o 4 en triangular).
  */
 export function posicionesPorTipo(tipo: TipoFormato, cantidadCeldas: number): number | null {
+  if (tipo === 'unicelda') return 1;
   if (tipo === 'plataforma') return celdasDe('plataforma', cantidadCeldas);
   if (tipo === 'camiones') return Math.min(Math.max(Math.trunc(cantidadCeldas) || 0, 1), 12);
   return null;

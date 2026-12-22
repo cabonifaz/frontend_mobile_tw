@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -54,6 +54,7 @@ import {
 } from '@/utilidades/ensayos';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
 import { posicionesPorTipo, tipoFormatoDe, type FormatoEquipo } from '@/utilidades/formatoEquipo';
+import { leerPosiciones, suscribirPosiciones } from '@/utilidades/posicionesEnEdicion';
 import { MAX_DECIMALES_ESPEC, textoDeNumero, validarEspecificacion } from '@/utilidades/especificacionEquipo';
 import { TEXTO_EN_TELEFONO, ensayosConPendientes, pendienteDe } from '@/utilidades/trabajoPendiente';
 
@@ -130,7 +131,10 @@ export default function PantallaEnsayos() {
 
   // Posiciones de la excentricidad según el tipo de equipo (informe de mantenimiento / OS): una por celda en plataforma y camiones; el resto, las de la forma del plato.
   // Lo elegido en la cabecera sin enviar manda sobre lo del servidor.
+  // Lo que la cabecera tiene en pantalla ahora (aunque no esté guardado) manda sobre todo lo demás: Ensayos se actualiza solo al cambiar el tipo o las celdas
+  const enEdicion = useSyncExternalStore(suscribirPosiciones, () => leerPosiciones(idOs, idOsEquipo));
   const posicionesTipo = useMemo(() => {
+    if (enEdicion) return enEdicion.posiciones;
     const inf = datos?.informe;
     if (!inf || inf.tipoOrden === 'OM') return null;
     const det = (pendienteDe(pendientes, 'cabecera')?.cuerpo as GuardarCabecera | undefined)?.detalle;
@@ -138,7 +142,7 @@ export default function PantallaEnsayos() {
     const tipo = tipoFormatoDe(formato, det?.tipoEquipo ?? inf.tipoEquipo);
     const celdas = det ? det.celdas.length : inf.celdas;
     return posicionesPorTipo(tipo, formato.cantidadCeldas ?? (celdas > 0 ? celdas : 4));
-  }, [datos, pendientes]);
+  }, [enEdicion, datos, pendientes]);
 
   return (
     <SafeAreaView style={estilos.area} edges={['top']}>
@@ -518,8 +522,9 @@ function Contenido(props: {
 
         <LecturaInformeTarjeta idOs={props.idOs} idOsEquipo={props.idOsEquipo} modo="ensayos" habilitado={puede} onUsar={(l, medicion) => void usarInforme(l, medicion)} />
 
-        <Text style={estilos.etiquetaSeccion}>FORMA DE PLATO</Text>
-        <View style={estilos.formas}>
+        {/* Con una posición por celda (según el tipo de equipo) la forma del plato no interviene */}
+        {props.posicionesTipo === null && <Text style={estilos.etiquetaSeccion}>FORMA DE PLATO</Text>}
+        {props.posicionesTipo === null && <View style={estilos.formas}>
           {nFormas.map((f) => (
             <Pressable
               key={f.valor}
@@ -533,7 +538,7 @@ function Contenido(props: {
               <Text style={[estilos.formaTexto, forma === f.valor && { color: colores.primario }]}>{f.texto}</Text>
             </Pressable>
           ))}
-        </View>
+        </View>}
 
         <View style={estilos.tabs}>
           <Pressable onPress={() => setTab('pesaje')} style={[estilos.tab, tab === 'pesaje' && estilos.tabActiva]} accessibilityRole="tab" testID="tab-pesaje">

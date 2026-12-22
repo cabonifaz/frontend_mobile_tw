@@ -20,6 +20,7 @@ import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useTrabajoPendiente } from '@/hooks/useTrabajoPendiente';
 import { useSesion } from '@/sesion/SesionContext';
+import { publicarPosiciones } from '@/utilidades/posicionesEnEdicion';
 import { colores, radios } from '@/tema/colores';
 import { formatoError, formatoMiles, leerLectura } from '@/utilidades/ensayos';
 import {
@@ -53,7 +54,7 @@ import {
   textoSeveridad,
   type FallaEditable,
 } from '@/utilidades/informe';
-import { celdasAGuardar, esPasoComun, formatoParaGuardar, renglonesDe, tipoFormatoDe, type FormatoEquipo } from '@/utilidades/formatoEquipo';
+import { celdasAGuardar, esPasoComun, posicionesPorTipo, formatoParaGuardar, renglonesDe, tipoFormatoDe, type FormatoEquipo } from '@/utilidades/formatoEquipo';
 import { pesoEnKg } from '@/utilidades/pesos';
 import { leerNumero, textoNumero } from '@/utilidades/trabajo';
 import { TEXTO_EN_TELEFONO, cabeceraConPendientes, pendienteDe } from '@/utilidades/trabajoPendiente';
@@ -181,6 +182,12 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
   const formato: FormatoEquipo = { ...(det?.formato ?? {}), ...(ed.formato ?? {}) };
   const tipoFormato = tipoFormatoDe(formato, tipoEquipo);
   const cantidadCeldas = ed.cantidadCeldas ?? det?.formato?.cantidadCeldas ?? (det && det.celdas.length > 0 ? det.celdas.length : 4);
+  // Ensayos sigue el tipo de equipo y las celdas en cuanto cambian (aunque no se haya guardado): se publican las posiciones de excentricidad vigentes
+  const posicionesActuales = porTipo ? posicionesPorTipo(tipoFormato, cantidadCeldas) : null;
+  const hayCabecera = !!cab;
+  useEffect(() => {
+    if (hayCabecera && idOs > 0 && idOsEquipo > 0) publicarPosiciones(idOs, idOsEquipo, posicionesActuales);
+  }, [hayCabecera, idOs, idOsEquipo, posicionesActuales]);
   const detalleTocado = ed.tipoEquipo !== undefined || ed.celdas !== undefined || ed.suma !== undefined || ed.comp !== undefined || ed.anillos !== undefined || ed.checks !== undefined || ed.formato !== undefined || ed.cantidadCeldas !== undefined;
   const recs = ed.recs ?? (cab?.recomendaciones.map((r) => r.titulo) ?? []);
   const sinRecs = ed.sinRecs ?? cab?.sinRecomendaciones ?? false;
