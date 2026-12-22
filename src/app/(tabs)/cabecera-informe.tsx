@@ -854,6 +854,7 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
           idOsEquipo={idOsEquipo}
           clase={clase}
           e={eDiv}
+          d={pesoEnKg(cab?.datos.d, cab?.datos.capacidadMax)}
           unidad={unidad}
           clasificaciones={cab.opciones.clasificaciones}
           inicial={modal.inicial}

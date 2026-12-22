@@ -8,7 +8,7 @@ import { Aviso } from '@/componentes/Aviso';
 import { CamaraApp } from '@/componentes/CamaraApp';
 import { Selector } from '@/componentes/Selector';
 import { colores, radios } from '@/tema/colores';
-import { AVISO_INDICACION_ENTERA, admiteDecimales, formatoMiles, indicacionInvalida, limpiarIndicacion } from '@/utilidades/ensayos';
+import { avisoIndicacion, admiteDecimales, decimalesMaximos, formatoMiles, indicacionInvalida, limpiarIndicacion } from '@/utilidades/ensayos';
 import {
   MAX_DESCRIPCION_FALLA,
   MAX_FOTOS_FALLA,
@@ -34,6 +34,8 @@ interface Props {
   /** Clase de exactitud y e del equipo: con ellos el EMP se calcula como en Ensayos y Calibración. */
   clase: string | null;
   e: number | null;
+  /** División de escala d (kg): junto con e limita los decimales de la indicación I. */
+  d?: number | null;
   unidad: string;
   clasificaciones: OpcionInforme[];
   /** La falla que se edita (vacía para una nueva). */
@@ -59,7 +61,8 @@ export function NuevaFallaModal(props: Props) {
   );
 }
 
-function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones, inicial, esNueva, onGuardar, onCerrar }: Props) {
+function Contenido({ token, idOs, idOsEquipo, clase, e, d, unidad, clasificaciones, inicial, esNueva, onGuardar, onCerrar }: Props) {
+  const maxDec = decimalesMaximos(d, e);
   const [f, setF] = useState<FallaEditable>(inicial);
   const [error, setError] = useState<string | null>(null);
   const [camara, setCamara] = useState(false);
@@ -69,7 +72,7 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
   const filas = useMemo(() => calcularLecturas(clase, e, f.lecturas), [clase, e, f.lecturas]);
 
   function guardar() {
-    const mensaje = errorFalla(f) ?? (f.lecturas.some((l) => indicacionInvalida(l.indicacion, e)) ? AVISO_INDICACION_ENTERA : null);
+    const mensaje = errorFalla(f) ?? (f.lecturas.some((l) => indicacionInvalida(l.indicacion, maxDec)) ? avisoIndicacion(maxDec) : null);
     if (mensaje) return setError(mensaje);
     cerrada.current = true;
     onGuardar(f);
@@ -91,7 +94,7 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
   }
 
   const actualizarLectura = (i: number, campo: 'carga' | 'indicacion', texto: string) =>
-    campo === 'carga' ? setF((x) => conCarga(x, i, texto)) : setF((x) => ({ ...x, lecturas: x.lecturas.map((l, j) => (j === i ? { ...l, indicacion: limpiarIndicacion(texto, l.indicacion, e) } : l)) }));
+    campo === 'carga' ? setF((x) => conCarga(x, i, texto)) : setF((x) => ({ ...x, lecturas: x.lecturas.map((l, j) => (j === i ? { ...l, indicacion: limpiarIndicacion(texto, l.indicacion, maxDec) } : l)) }));
 
   return (
     <SafeAreaView style={estilos.hoja} edges={['bottom']}>
@@ -189,7 +192,7 @@ function Contenido({ token, idOs, idOsEquipo, clase, e, unidad, clasificaciones,
                     <TextInput
                       value={l.indicacion}
                       onChangeText={(t) => actualizarLectura(i, 'indicacion', t)}
-                      keyboardType={admiteDecimales(e) ? 'decimal-pad' : 'number-pad'}
+                      keyboardType={admiteDecimales(maxDec) ? 'decimal-pad' : 'number-pad'}
                       placeholder="0"
                       placeholderTextColor={colores.placeholder}
                       style={[estilos.entrada, { flex: 1.1 }]}

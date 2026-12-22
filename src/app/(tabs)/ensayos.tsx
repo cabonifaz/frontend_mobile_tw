@@ -35,7 +35,8 @@ import {
   formatoError,
   formatoMiles,
   iniciales,
-  AVISO_INDICACION_ENTERA,
+  avisoIndicacion,
+  decimalesMaximos,
   admiteDecimales,
   hayIndicacionInvalida,
   leerLectura,
@@ -238,6 +239,7 @@ function Contenido(props: {
   // Capacidad, d y e: el técnico puede corregirlas (se guardan en el equipo y se avisa a Jefatura); los cálculos usan siempre lo vigente
   const [espec, setEspec] = useState({ capMaxima: c.capMaxima, d: c.d, e: c.e });
   const e = espec.e;
+  const maxDec = decimalesMaximos(espec.d, espec.e);
   const [editarEspec, setEditarEspec] = useState(false);
   const [textosEspec, setTextosEspec] = useState({ capacidad: '', d: '', e: '' });
   const [errorEspec, setErrorEspec] = useState<string | null>(null);
@@ -288,7 +290,7 @@ function Contenido(props: {
   const pendientes = criticos.filter((k) => !aceptados.includes(claveError(k)));
   const sinAceptar = pendientes.length > 0;
   const estaAceptado = criticos.length > 0 && !sinAceptar;
-  const bloqueo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, !sinAceptar, props.posicionesTipo);
+  const bloqueo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, !sinAceptar, props.posicionesTipo, maxDec);
   // Corregir / repetir / llamar actúan sobre el error que sigue sin aceptar (si ya están todos aceptados, sobre cualquiera)
   const enfoque = sinAceptar ? pendientes : criticos;
   const puede = c.puedeRegistrar && c.evaluable;
@@ -349,7 +351,7 @@ function Contenido(props: {
     setMensaje(null);
     const cuerpo = construir(finalizar, motivoError);
     if (!cuerpo) return setMensaje({ tipo: 'error', texto: 'Indica la carga de cada fila de pesaje y de excentricidad.' });
-    if (hayIndicacionInvalida(e, pesaje, grupos)) return setMensaje({ tipo: 'error', texto: AVISO_INDICACION_ENTERA });
+    if (hayIndicacionInvalida(maxDec, pesaje, grupos)) return setMensaje({ tipo: 'error', texto: avisoIndicacion(maxDec) });
     setOcupado(true);
     try {
       // HU-18: sin señal el ensayo queda en el teléfono (`r.datos` trae los ensayos con E, EMP y conformidad calculados aquí)
@@ -568,7 +570,7 @@ function Contenido(props: {
               <FilaTabla
                 key={i}
                 carga={{ valor: p.carga, onCambio: (t) => setPesaje((ps) => ps.map((x, j) => (j === i ? { ...x, carga: t } : x))), clave: `p-${i}-l` }}
-                indicacion={{ valor: p.indicacion, entero: !admiteDecimales(e), onCambio: (t) => setPesaje((ps) => ps.map((x, j) => (j === i ? { ...x, indicacion: limpiarIndicacion(t, x.indicacion, e) } : x))), clave: `p-${i}-i` }}
+                indicacion={{ valor: p.indicacion, entero: !admiteDecimales(maxDec), onCambio: (t) => setPesaje((ps) => ps.map((x, j) => (j === i ? { ...x, indicacion: limpiarIndicacion(t, x.indicacion, maxDec) } : x))), clave: `p-${i}-i` }}
                 calc={pCalc[i]}
                 editable={puede}
                 refs={refs}
@@ -653,8 +655,8 @@ function Contenido(props: {
                           posicion={pi + 1}
                           indicacion={{
                             valor: l,
-                            entero: !admiteDecimales(e),
-                            onCambio: (t) => setGrupos((gs) => gs.map((x, j) => (j === gi ? { ...x, lecturas: x.lecturas.map((y, k) => (k === pi ? limpiarIndicacion(t, y, e) : y)) } : x))),
+                            entero: !admiteDecimales(maxDec),
+                            onCambio: (t) => setGrupos((gs) => gs.map((x, j) => (j === gi ? { ...x, lecturas: x.lecturas.map((y, k) => (k === pi ? limpiarIndicacion(t, y, maxDec) : y)) } : x))),
                             clave: `e-${gi}-${pi + 1}`,
                           }}
                           calc={filas[pi]}

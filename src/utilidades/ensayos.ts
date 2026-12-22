@@ -101,30 +101,50 @@ export function leerLectura(texto: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** La indicación I admite decimales solo si la división de verificación e (en kg) los tiene; sin e registrada no se restringe. */
-export function admiteDecimales(e: number | null | undefined): boolean {
-  return !e || !Number.isInteger(e);
+/** Decimales de un número (1.25 → 2; 0.5 → 1; 10 → 0). */
+export function decimalesDe(n: number): number {
+  const t = n.toFixed(7).replace(/0+$/, '');
+  const punto = t.indexOf('.');
+  return punto < 0 ? 0 : t.length - punto - 1;
+}
+
+/** Máximo de decimales de la indicación I: la mayor escala entre d y e del equipo (en kg). null = sin d ni e registradas, sin restricción. */
+export function decimalesMaximos(d: number | null | undefined, e: number | null | undefined): number | null {
+  const ds = [d, e].filter((x): x is number => typeof x === 'number' && x > 0).map(decimalesDe);
+  return ds.length === 0 ? null : Math.max(...ds);
+}
+
+/** La indicación I admite decimales solo si d o e los tienen; sin ellos registrados no se restringe. */
+export function admiteDecimales(maxDec: number | null | undefined): boolean {
+  return maxDec == null || maxDec > 0;
 }
 
 /**
- * Lo que queda en el campo I al escribir. Con e entera solo entran dígitos (el punto y la coma no se escriben); si el valor anterior ya traía
- * decimales (guardado antes o leído del informe a mano), al corregirlo se quedan fuera en vez de pegarse al entero.
+ * Lo que queda en el campo I al escribir. Con maxDec = 0 solo entran dígitos; con maxDec > 0 se recorta la parte decimal a esa cantidad de cifras.
+ * Si el valor anterior ya traía decimales de más (guardado antes), al corregirlo se quedan fuera.
  */
-export function limpiarIndicacion(texto: string, anterior: string, e: number | null | undefined): string {
-  if (admiteDecimales(e)) return texto;
-  return (anterior.includes('.') ? texto.split('.')[0] : texto).replace(/\D/g, '');
+export function limpiarIndicacion(texto: string, anterior: string, maxDec: number | null | undefined): string {
+  if (maxDec == null) return texto;
+  if (maxDec === 0) return (anterior.includes('.') ? texto.split('.')[0] : texto).replace(/\D/g, '');
+  const t = texto.replace(',', '.');
+  const k = t.indexOf('.');
+  return k < 0 ? texto : t.slice(0, k + 1 + maxDec);
 }
 
-/** Una indicación con decimales en un equipo de e entera. */
-export function indicacionInvalida(texto: string, e: number | null | undefined): boolean {
+/** Una indicación con más decimales de los que d y e permiten. */
+export function indicacionInvalida(texto: string, maxDec: number | null | undefined): boolean {
   const n = leerLectura(texto);
-  return !admiteDecimales(e) && n !== null && !Number.isInteger(n);
+  return maxDec != null && n !== null && decimalesDe(n) > maxDec;
 }
 
-export const AVISO_INDICACION_ENTERA = 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.';
+export function avisoIndicacion(maxDec: number | null | undefined): string {
+  return maxDec === 0
+    ? 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.'
+    : `La indicación "I" admite hasta ${maxDec} ${maxDec === 1 ? 'decimal' : 'decimales'} (los que tienen d y e del equipo).`;
+}
 
-export function hayIndicacionInvalida(e: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[]): boolean {
-  return pesaje.some((p) => indicacionInvalida(p.indicacion, e)) || grupos.some((g) => g.lecturas.some((l) => indicacionInvalida(l, e)));
+export function hayIndicacionInvalida(maxDec: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[]): boolean {
+  return pesaje.some((p) => indicacionInvalida(p.indicacion, maxDec)) || grupos.some((g) => g.lecturas.some((l) => indicacionInvalida(l, maxDec)));
 }
 
 /** Redondea hacia abajo a 2 cifras significativas: 26 666 → 26 000; 10 000 → 10 000. */
@@ -234,7 +254,7 @@ export function textoErrorCritico(c: ErrorCritico, unidad: string): string {
 }
 
 /** Mensaje bajo "Finalizar ensayo" cuando está bloqueado; null si se puede finalizar. */
-export function motivoNoFinaliza(clase: string | null, e: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[], forma: FormaPlato, aceptado: boolean, porCelda?: number | null): string | null {
+export function motivoNoFinaliza(clase: string | null, e: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[], forma: FormaPlato, aceptado: boolean, porCelda?: number | null, maxDec: number | null = null): string | null {
   if (!clase || !e) return 'El equipo no tiene clase de exactitud o división e registradas.';
   const p = calcularPesaje(clase, e, pesaje);
   if (p.length === 0 || p.some((f) => !f.completa)) return 'Completa las lecturas de pesaje.';
@@ -244,7 +264,7 @@ export function motivoNoFinaliza(clase: string | null, e: number | null, pesaje:
     const filas = calcularGrupo(clase, e, grupos[i]);
     if (filas.length < n || filas.some((f) => !f.completa)) return `Completa las ${n} posiciones de la carga ${i + 1}.`;
   }
-  if (hayIndicacionInvalida(e, pesaje, grupos)) return AVISO_INDICACION_ENTERA;
+  if (hayIndicacionInvalida(maxDec, pesaje, grupos)) return avisoIndicacion(maxDec);
   if (!aceptado && erroresCriticos(clase, e, pesaje, grupos).length > 0) return 'Bloqueado mientras haya un error crítico.';
   return null;
 }
