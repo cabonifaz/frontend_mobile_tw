@@ -7,12 +7,14 @@ import type { TrabajoEquipo } from './trabajo';
 import { pesoEnKg } from '@/utilidades/pesos';
 import { equipoEnEjecucionLocal } from './estadoLocal';
 import { calcularPesaje, empDe, evaluar, type FormaPlato } from '@/utilidades/ensayos';
+import type { EspecificacionEquipo } from '@/utilidades/especificacionEquipo';
 
 /**
  * HU-10 — Ensayos y Calibración.
  *   GET  api/movil/servicios/{idOs}/equipos/{idOsEquipo}/ensayos          → SP_ObtenerEnsayosMovil
  *   PUT  api/movil/servicios/{idOs}/equipos/{idOsEquipo}/ensayos          → SP_GuardarEnsayosMovil (devuelve los ensayos actualizados)
  *   POST api/movil/servicios/{idOs}/equipos/{idOsEquipo}/ensayos/llamada  → SP_RegistrarLlamadaEnsayoMovil
+ *   PUT  api/movil/servicios/{idOs}/equipos/{idOsEquipo}/ensayos/especificacion → SP_AjustarEspecificacionEquipoMovil (capacidad, d y e en kg; avisa a Jefatura)
  * La app envía solo la carga (L) y la indicación (I); el back calcula el error, el EMP y la conformidad y vuelve a evaluar al guardar.
  */
 
@@ -170,12 +172,28 @@ export async function registrarLlamadaEnsayo(token: string, idOs: number, idOsEq
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
 
+/**
+ * El técnico corrige la capacidad, d y e del equipo (kg). Se guarda en el equipo (la intranet lo muestra) y Jefatura recibe un aviso con el valor anterior y el nuevo.
+ * Exige conexión y el equipo en ejecución. Devuelve los ensayos con las especificaciones nuevas.
+ */
+export async function ajustarEspecificacionEquipo(
+  token: string,
+  idOs: number,
+  idOsEquipo: number,
+  v: EspecificacionEquipo,
+): Promise<{ mensaje: string; ensayos: Ensayos | null }> {
+  if (entorno.usarMock) return mockEnsayos.ajustar(idOs, idOsEquipo, v);
+  const r = await solicitar<Ensayos>(`${ruta(idOs, idOsEquipo)}/especificacion`, { token, metodo: 'PUT', cuerpo: v });
+  return { mensaje: r.mensaje, ensayos: r.datos ?? null };
+}
+
 // ── Modo demo (EXPO_PUBLIC_USE_MOCK=true): mismo cálculo que el back, en memoria ──
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const demo = {
   g: null as GuardarEnsayos | null,
   finalizado: false,
   motivo: null as string | null,
+  espec: null as EspecificacionEquipo | null,
 };
 const CLASE = 'III';
 const E = 20;
@@ -195,7 +213,7 @@ function ensayosDemo(idOs: number, idOsEquipo: number): Ensayos {
   );
   return {
     cabecera: {
-      idOs, idOsEquipo, numeroOs: 'OS-000791', nombre: 'Báscula camionera', numero: 1, unidad: 'kg', clase: CLASE, capMaxima: CAP, d: 10, e: E, evaluable: true,
+      idOs, idOsEquipo, numeroOs: 'OS-000791', nombre: 'Báscula camionera', numero: 1, unidad: 'kg', clase: CLASE, capMaxima: demo.espec?.capacidad ?? CAP, d: demo.espec?.d ?? 10, e: demo.espec?.e ?? E, evaluable: true,
       formaPlato: g?.formaPlato ?? 'rectangular', motivoErrorCritico: demo.motivo, aceptaError: demo.motivo !== null, finalizado: demo.finalizado,
       finalizadoEn: demo.finalizado ? new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 19) : null, puedeRegistrar: true, areaEncargado: 'metrologia',
     },
@@ -219,6 +237,11 @@ const mockEnsayos = {
     demo.motivo = criticos ? (g.motivoErrorCritico ?? null) : null;
     demo.finalizado = g.finalizar;
     return { mensaje: g.finalizar ? 'Ensayo finalizado.' : 'Ensayo guardado.', ensayos: ensayosDemo(idOs, idOsEquipo) };
+  },
+  async ajustar(idOs: number, idOsEquipo: number, v: EspecificacionEquipo) {
+    await esperar(300);
+    demo.espec = v;
+    return { mensaje: 'Datos del equipo actualizados. Jefatura fue avisada.', ensayos: ensayosDemo(idOs, idOsEquipo) };
   },
   async llamar() {
     await esperar(200);

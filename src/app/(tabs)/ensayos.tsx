@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { guardarEnsayosOEncolar, puedeGuardarTrabajoSinConexion } from '@/api/colaTrabajo';
-import { obtenerEnsayosConRespaldo, registrarLlamadaEnsayo, type Ensayos } from '@/api/ensayos';
+import { ajustarEspecificacionEquipo, obtenerEnsayosConRespaldo, registrarLlamadaEnsayo, type Ensayos } from '@/api/ensayos';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
@@ -53,6 +53,7 @@ import {
   type GrupoExcentricidad,
 } from '@/utilidades/ensayos';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
+import { MAX_DECIMALES_ESPEC, textoDeNumero, validarEspecificacion } from '@/utilidades/especificacionEquipo';
 import { TEXTO_EN_TELEFONO, ensayosConPendientes, pendienteDe } from '@/utilidades/trabajoPendiente';
 
 const AMARILLO = '#FEFBEA';
@@ -200,7 +201,13 @@ function Contenido(props: {
   const c = ensayos.cabecera;
   const unidad = c.unidad || 'kg';
   const clase = c.clase;
-  const e = c.e;
+  // Capacidad, d y e: el técnico puede corregirlas (se guardan en el equipo y se avisa a Jefatura); los cálculos usan siempre lo vigente
+  const [espec, setEspec] = useState({ capMaxima: c.capMaxima, d: c.d, e: c.e });
+  const e = espec.e;
+  const [editarEspec, setEditarEspec] = useState(false);
+  const [textosEspec, setTextosEspec] = useState({ capacidad: '', d: '', e: '' });
+  const [errorEspec, setErrorEspec] = useState<string | null>(null);
+  const [guardandoEspec, setGuardandoEspec] = useState(false);
   const formaInicial: FormaPlato = FORMAS.some((f) => f.valor === c.formaPlato) ? (c.formaPlato as FormaPlato) : 'rectangular';
 
   const [forma, setForma] = useState<FormaPlato>(formaInicial);
@@ -329,6 +336,36 @@ function Contenido(props: {
     }
   }
 
+  function abrirEditarEspec() {
+    setTextosEspec({ capacidad: textoDeNumero(espec.capMaxima), d: textoDeNumero(espec.d), e: textoDeNumero(espec.e) });
+    setErrorEspec(null);
+    setEditarEspec(true);
+  }
+
+  async function guardarEspec() {
+    const v = validarEspecificacion(textosEspec.capacidad, textosEspec.d, textosEspec.e, espec);
+    if ('error' in v) return setErrorEspec(v.error);
+    setErrorEspec(null);
+    setGuardandoEspec(true);
+    try {
+      const r = await ajustarEspecificacionEquipo(props.token, props.idOs, props.idOsEquipo, v.valores);
+      const nueva = r.ensayos?.cabecera;
+      setEspec({ capMaxima: nueva?.capMaxima ?? v.valores.capacidad, d: nueva?.d ?? v.valores.d, e: nueva?.e ?? v.valores.e });
+      setEditarEspec(false);
+      setMensaje({ tipo: 'info', texto: `${r.mensaje} Vuelve a guardar el ensayo para recalcular el error y el EMP con los valores nuevos.` });
+    } catch (err) {
+      setErrorEspec(
+        err instanceof ErrorApi && err.estadoHttp === 0
+          ? 'Sin conexión: modificar los datos del equipo exige conexión.'
+          : err instanceof Error
+            ? err.message
+            : 'No se pudieron guardar los datos del equipo.',
+      );
+    } finally {
+      setGuardandoEspec(false);
+    }
+  }
+
   async function llamarAhora() {
     const primero = enfoque[0];
     const detalle = primero ? textoErrorCritico(primero, unidad).replace(' Revisa la digitación o repite el ensayo.', '') : 'Error en la calibración';
@@ -420,12 +457,15 @@ function Contenido(props: {
         <View style={estilos.chips}>
           <Chip k="UNIDAD" v={unidad} />
           <Chip k="CLASE" v={clase ?? '—'} />
-          <Chip k="CAP. MÁXIMA" v={c.capMaxima != null ? `${formatoMiles(c.capMaxima)} ${unidad}` : '—'} />
+          <Chip k="CAP. MÁXIMA" v={espec.capMaxima != null ? `${formatoMiles(espec.capMaxima)} ${unidad}` : '—'} onPress={c.puedeRegistrar ? abrirEditarEspec : undefined} testID="chip-capacidad" />
         </View>
         <View style={estilos.chips}>
-          <Chip k="d" v={formatoDivision(c.d, unidad)} />
-          <Chip k="e" v={formatoDivision(e, unidad)} />
+          <Chip k="d" v={formatoDivision(espec.d, unidad)} onPress={c.puedeRegistrar ? abrirEditarEspec : undefined} testID="chip-d" />
+          <Chip k="e" v={formatoDivision(e, unidad)} onPress={c.puedeRegistrar ? abrirEditarEspec : undefined} testID="chip-e" />
         </View>
+        {c.puedeRegistrar && (
+          <Text style={estilos.ayudaEspec}>Toca la capacidad, d o e para corregirlos si no coinciden con el equipo. Jefatura recibe un aviso del cambio.</Text>
+        )}
 
         {!c.evaluable && (
           <View style={{ marginTop: 12 }}>
@@ -601,7 +641,7 @@ function Contenido(props: {
             {puede && grupos.length < 10 && (
               <Pressable
                 onPress={() => {
-                  const sugerida = cargaExcentricidadSugerida(c.capMaxima, grupos.length + 1);
+                  const sugerida = cargaExcentricidadSugerida(espec.capMaxima, grupos.length + 1);
                   setGrupos((gs) => [...gs, { carga: sugerida ? String(sugerida) : '', lecturas: Array<string>(posicionesDe(forma)).fill('') }]);
                   setAbierto(grupos.length);
                 }}
@@ -714,6 +754,46 @@ function Contenido(props: {
         </View>
       </Modal>
 
+      {/* Corregir capacidad, d y e del equipo */}
+      <Modal visible={editarEspec} transparent animationType="fade" onRequestClose={() => { if (!guardandoEspec) setEditarEspec(false); }}>
+        <View style={[estilos.velo, { justifyContent: 'center', padding: 22 }]}>
+          <View style={estilos.modal} testID="modal-especificacion">
+            <Text style={[estilos.modalTitulo, { color: colores.titulo }]}>Datos del equipo</Text>
+            <Text style={estilos.hojaSub}>Corrige lo que no coincida con el equipo en campo. Los valores van en {unidad}.</Text>
+            {([
+              ['capacidad', 'Capacidad máxima'],
+              ['d', 'División de escala (d)'],
+              ['e', 'División de verificación (e)'],
+            ] as const).map(([campo, titulo]) => (
+              <View key={campo}>
+                <Text style={estilos.etiquetaEspec}>{titulo}</Text>
+                <TextInput
+                  value={textosEspec[campo]}
+                  onChangeText={(t) => setTextosEspec((x) => ({ ...x, [campo]: t.replace(/[^0-9.,]/g, '').slice(0, 15) }))}
+                  keyboardType="decimal-pad"
+                  placeholder={`Hasta ${MAX_DECIMALES_ESPEC} decimales`}
+                  placeholderTextColor={colores.placeholder}
+                  style={estilos.entradaEspec}
+                  editable={!guardandoEspec}
+                  testID={`espec-${campo}`}
+                />
+              </View>
+            ))}
+            <View style={[estilos.info, { marginTop: 14 }]}>
+              <Ionicons name="notifications-outline" size={20} color={colores.primario} />
+              <Text style={estilos.infoTexto}>Jefatura recibe una alerta con el valor anterior y el nuevo, y el cambio se ve en la ficha del equipo en la intranet.</Text>
+            </View>
+            {errorEspec && <Text style={{ color: '#B91C1C', fontSize: 14.5, fontWeight: '700', marginTop: 10 }} testID="error-especificacion">{errorEspec}</Text>}
+            <View style={{ gap: 4, marginTop: 14 }}>
+              <Boton titulo="Guardar cambios" onPress={() => void guardarEspec()} cargando={guardandoEspec} />
+              <Pressable onPress={() => setEditarEspec(false)} disabled={guardandoEspec} style={estilos.cancelar} accessibilityRole="button">
+                <Text style={estilos.cancelarTexto}>Cancelar</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Guardar con error crítico */}
       <Modal visible={conError} transparent animationType="fade" onRequestClose={() => setConError(false)}>
         <View style={[estilos.velo, { justifyContent: 'center', padding: 22 }]}>
@@ -767,11 +847,21 @@ function Contenido(props: {
 
 // ── Piezas ─────────────────────────────────────────────────────────────────────────────
 
-function Chip({ k, v }: { k: string; v: string }) {
-  return (
-    <View style={estilos.chip}>
+function Chip({ k, v, onPress, testID }: { k: string; v: string; onPress?: () => void; testID?: string }) {
+  const contenido = (
+    <>
       <Text style={estilos.chipK}>{k}</Text>
       <Text style={estilos.chipV}>{v}</Text>
+      {onPress && <Ionicons name="create-outline" size={15} color={colores.primario} style={estilos.chipLapiz} />}
+    </>
+  );
+  return onPress ? (
+    <Pressable onPress={onPress} style={estilos.chip} accessibilityRole="button" accessibilityLabel={`Modificar ${k}`} testID={testID}>
+      {contenido}
+    </Pressable>
+  ) : (
+    <View style={estilos.chip}>
+      {contenido}
     </View>
   );
 }
@@ -1023,4 +1113,8 @@ const estilos = StyleSheet.create({
   resumenFilaDetalle: { fontSize: 15, color: colores.textoSecundario, marginTop: 3, lineHeight: 21 },
   editar: { minHeight: 52, borderRadius: radios.boton, borderWidth: 1.5, borderColor: colores.primario, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   editarTexto: { color: colores.primario, fontWeight: '700', fontSize: 17 },
+  chipLapiz: { position: 'absolute', top: 8, right: 8 },
+  ayudaEspec: { color: colores.textoSecundario, fontSize: 13.5, lineHeight: 19, marginTop: 8 },
+  etiquetaEspec: { fontSize: 15.5, fontWeight: '700', color: colores.titulo, marginTop: 12, marginBottom: 6 },
+  entradaEspec: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, paddingHorizontal: 12, minHeight: 48, fontSize: 17, color: colores.texto },
 });
