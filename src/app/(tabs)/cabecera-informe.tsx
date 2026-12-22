@@ -184,10 +184,11 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
   const cantidadCeldas = ed.cantidadCeldas ?? det?.formato?.cantidadCeldas ?? (det && det.celdas.length > 0 ? det.celdas.length : 4);
   // Ensayos sigue el tipo de equipo y las celdas en cuanto cambian (aunque no se haya guardado): se publican las posiciones de excentricidad vigentes
   const posicionesActuales = porTipo ? posicionesPorTipo(tipoFormato, cantidadCeldas) : null;
+  const esCamionesActual = tipoFormato === 'camiones';
   const hayCabecera = !!cab;
   useEffect(() => {
-    if (hayCabecera && idOs > 0 && idOsEquipo > 0) publicarPosiciones(idOs, idOsEquipo, posicionesActuales);
-  }, [hayCabecera, idOs, idOsEquipo, posicionesActuales]);
+    if (hayCabecera && idOs > 0 && idOsEquipo > 0) publicarPosiciones(idOs, idOsEquipo, posicionesActuales, esCamionesActual);
+  }, [hayCabecera, idOs, idOsEquipo, posicionesActuales, esCamionesActual]);
   const detalleTocado = ed.tipoEquipo !== undefined || ed.celdas !== undefined || ed.suma !== undefined || ed.comp !== undefined || ed.anillos !== undefined || ed.checks !== undefined || ed.formato !== undefined || ed.cantidadCeldas !== undefined;
   const recs = ed.recs ?? (cab?.recomendaciones.map((r) => r.titulo) ?? []);
   const sinRecs = ed.sinRecs ?? cab?.sinRecomendaciones ?? false;

@@ -88,7 +88,13 @@ function ensayos(c: CabeceraInforme, enBlanco: boolean): string {
     porCelda === null
       ? '<div class="croquis"><div><span>2</span><span>5</span></div><div class="cen">1</div><div><span>3</span><span>4</span></div></div>'
       : `<div class="croquis">${Array.from({ length: Math.ceil(porCelda / columnas) }, (_, f) => `<div style="justify-content:space-around">${Array.from({ length: Math.min(columnas, porCelda - f * columnas) }, (_, k) => `<span>${f * columnas + k + 1}</span>`).join('')}</div>`).join('')}</div>`;
-  return `<div class="dos nopart"><div style="flex:11"><div class="rotulo">ENSAYO DE PESAJE</div>${tablasPesaje}</div><div style="flex:9"><div class="exc"><span class="rotulo">ENSAYO DE EXCENTRICIDAD</span>${croquis}</div>${tablasExc}</div></div>`;
+  // Balanza de camiones: el ensayo de carga rodante se llena a mano, como en el formato impreso
+  const f = c.detalle.formato;
+  const camiones = tipoFormatoDe(f, c.detalle.tipoEquipo) === 'camiones';
+  const rodante = camiones
+    ? `<div class="nopart" style="margin-top:4px"><div class="rotulo">ENSAYO DE CARGA RODANTE</div><table class="g"><tr><td class="rt"></td><td class="c rt">Carga L (kg)</td><td class="c rt">Salida I (kg)</td></tr>${['Inicio', 'Medio', 'Final'].map((x) => `<tr><td class="rt">${x}</td><td class="c"></td><td class="c"></td></tr>`).join('')}</table></div>`
+    : '';
+  return `<div class="dos nopart"><div style="flex:11"><div class="rotulo">ENSAYO DE PESAJE</div>${tablasPesaje}</div><div style="flex:9"><div class="exc"><span class="rotulo">ENSAYO DE EXCENTRICIDAD</span>${croquis}</div>${tablasExc}</div></div>${rodante}`;
 }
 
 export function hojaCabecera(c: CabeceraInforme, enBlanco: boolean): string {

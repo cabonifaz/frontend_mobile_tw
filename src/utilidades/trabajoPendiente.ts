@@ -104,6 +104,13 @@ export function ensayosConGuardado(base: Ensayos, g: GuardarEnsayos, capturadoEn
     },
     pesaje,
     excentricidad,
+    // Sin la clave en lo pendiente, la carga rodante descargada se queda como está
+    rodante: g.rodante
+      ? g.rodante.map((r, i) => {
+          const ev = evaluar(clase, e, r.carga, r.indicacion);
+          return { orden: i + 1, carga: r.carga, indicacion: r.indicacion, error: ev.error, emp: ev.emp, resultado: ev.resultado };
+        })
+      : base.rodante,
   };
 }
 

@@ -37,6 +37,7 @@ import {
   iniciales,
   avisoIndicacion,
   decimalesMaximos,
+  indicacionInvalida,
   admiteDecimales,
   hayIndicacionInvalida,
   leerLectura,
@@ -134,6 +135,14 @@ export default function PantallaEnsayos() {
   // Lo elegido en la cabecera sin enviar manda sobre lo del servidor.
   // Lo que la cabecera tiene en pantalla ahora (aunque no esté guardado) manda sobre todo lo demás: Ensayos se actualiza solo al cambiar el tipo o las celdas
   const enEdicion = useSyncExternalStore(suscribirPosiciones, () => leerPosiciones(idOs, idOsEquipo));
+  // Balanza de camiones: lleva la pestaña Carga rodante (en OS y en OM)
+  const esCamiones = useMemo(() => {
+    if (enEdicion) return enEdicion.camiones;
+    const inf = datos?.informe;
+    if (!inf) return false;
+    const det = (pendienteDe(pendientes, 'cabecera')?.cuerpo as GuardarCabecera | undefined)?.detalle;
+    return tipoFormatoDe({ ...(inf.formato ?? {}), ...(det?.formato ?? {}) }, det?.tipoEquipo ?? inf.tipoEquipo) === 'camiones';
+  }, [enEdicion, datos, pendientes]);
   const posicionesTipo = useMemo(() => {
     if (enEdicion) return enEdicion.posiciones;
     const inf = datos?.informe;
@@ -190,6 +199,7 @@ export default function PantallaEnsayos() {
             idUsuario={usuario?.idUsuario ?? 0}
             key={`${reemplazo?.version ?? 0}`}
             posicionesTipo={posicionesTipo}
+            esCamiones={esCamiones}
             ensayos={ensayos}
             token={sesion?.token ?? ''}
             idOs={idOs}
@@ -231,6 +241,8 @@ function Contenido(props: {
   onActualizado: (e: Ensayos, reiniciar: boolean) => void;
   /** Posiciones de excentricidad que fija el tipo de equipo (una por celda); null = las de la forma del plato. */
   posicionesTipo: number | null;
+  /** Balanza de camiones: lleva la pestaña Carga rodante. */
+  esCamiones: boolean;
 }) {
   const { ensayos } = props;
   const c = ensayos.cabecera;
@@ -264,7 +276,14 @@ function Contenido(props: {
     setPosicionesAplicadas(nPosiciones);
     setGrupos((gs) => gs.map((g) => ({ ...g, lecturas: Array.from({ length: nPosiciones }, (_, i) => g.lecturas[i] ?? '') })));
   }
-  const [tab, setTab] = useState<'pesaje' | 'excentricidad'>('pesaje');
+  // Carga rodante (camiones): Inicio, Medio y Final con la carga L y la indicación de salida I
+  const [rodante, setRodante] = useState<FilaPesaje[]>(() =>
+    ETIQUETAS_RODANTE.map((_, i) => {
+      const r = ensayos.rodante?.find((x) => x.orden === i + 1);
+      return { carga: r ? String(r.carga) : '', indicacion: r?.indicacion == null ? '' : String(r.indicacion) };
+    }),
+  );
+  const [tab, setTab] = useState<'pesaje' | 'excentricidad' | 'rodante'>('pesaje');
   const [abierto, setAbierto] = useState<number | null>(0);
   const [vista, setVista] = useState<'ensayo' | 'resumen'>(c.finalizado ? 'resumen' : 'ensayo');
   // Errores críticos que el técnico ya aceptó con "Guardar de todas formas" (y de los que ya se avisó): no se vuelven a mostrar
@@ -290,7 +309,10 @@ function Contenido(props: {
   const pendientes = criticos.filter((k) => !aceptados.includes(claveError(k)));
   const sinAceptar = pendientes.length > 0;
   const estaAceptado = criticos.length > 0 && !sinAceptar;
-  const bloqueo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, !sinAceptar, props.posicionesTipo, maxDec);
+  const rCalc = calcularPesaje(clase, e, rodante);
+  const rodanteListo = rCalc.every((f) => f.completa);
+  const bloqueoEnsayo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, !sinAceptar, props.posicionesTipo, maxDec);
+  const bloqueo = bloqueoEnsayo ?? (props.esCamiones && !rodanteListo ? 'Completa la carga rodante (inicio, medio y final).' : null);
   // Corregir / repetir / llamar actúan sobre el error que sigue sin aceptar (si ya están todos aceptados, sobre cualquiera)
   const enfoque = sinAceptar ? pendientes : criticos;
   const puede = c.puedeRegistrar && c.evaluable;
@@ -337,11 +359,21 @@ function Contenido(props: {
     const pes = pesaje.filter((p) => p.carga.trim() || p.indicacion.trim()).map((p) => ({ carga: leerLectura(p.carga), indicacion: leerLectura(p.indicacion) }));
     const ecc = grupos.filter((g) => g.carga.trim() || g.lecturas.some((l) => l.trim())).map((g) => ({ carga: leerLectura(g.carga), lecturas: g.lecturas.map((l) => leerLectura(l)) }));
     if (pes.some((p) => p.carga === null) || ecc.some((g) => g.carga === null)) return null;
+    // Carga rodante: solo en camiones; las filas se llenan en orden (inicio, medio, final) para no cambiar de lugar al guardar
+    let rod: { carga: number; indicacion: number | null }[] | undefined;
+    if (props.esCamiones) {
+      const llenas = rodante.map((p) => !!(p.carga.trim() || p.indicacion.trim()));
+      if (llenas.some((x, i) => x && llenas.slice(0, i).some((y) => !y))) return 'rodante-orden' as const;
+      const filas = rodante.filter((_, i) => llenas[i]).map((p) => ({ carga: leerLectura(p.carga), indicacion: leerLectura(p.indicacion) }));
+      if (filas.some((p) => p.carga === null)) return 'rodante-carga' as const;
+      rod = filas.map((p) => ({ carga: p.carga as number, indicacion: p.indicacion }));
+    }
     return {
       formaPlato: forma,
       posiciones: props.posicionesTipo ?? undefined,
       pesaje: pes.map((p) => ({ carga: p.carga as number, indicacion: p.indicacion })),
       excentricidad: ecc.map((g) => ({ carga: g.carga as number, lecturas: g.lecturas })),
+      rodante: rod,
       motivoErrorCritico: motivoError,
       finalizar,
     };
@@ -350,7 +382,10 @@ function Contenido(props: {
   async function guardar(finalizar: boolean, motivoError?: string) {
     setMensaje(null);
     const cuerpo = construir(finalizar, motivoError);
+    if (cuerpo === 'rodante-orden') return setMensaje({ tipo: 'error', texto: 'Llena la carga rodante en orden: inicio, medio y final.' });
+    if (cuerpo === 'rodante-carga') return setMensaje({ tipo: 'error', texto: 'Indica la carga L de cada fila de la carga rodante.' });
     if (!cuerpo) return setMensaje({ tipo: 'error', texto: 'Indica la carga de cada fila de pesaje y de excentricidad.' });
+    if (props.esCamiones && rodante.some((p) => indicacionInvalida(p.indicacion, maxDec))) return setMensaje({ tipo: 'error', texto: avisoIndicacion(maxDec) });
     if (hayIndicacionInvalida(maxDec, pesaje, grupos)) return setMensaje({ tipo: 'error', texto: avisoIndicacion(maxDec) });
     setOcupado(true);
     try {
@@ -550,6 +585,12 @@ function Contenido(props: {
           <Pressable onPress={() => setTab('excentricidad')} style={[estilos.tab, tab === 'excentricidad' && estilos.tabActiva]} accessibilityRole="tab" testID="tab-excentricidad">
             <Text style={[estilos.tabTexto, tab === 'excentricidad' && estilos.tabTextoActivo]}>Excentricidad</Text>
           </Pressable>
+          {props.esCamiones && (
+            <Pressable onPress={() => setTab('rodante')} style={[estilos.tab, tab === 'rodante' && estilos.tabActiva]} accessibilityRole="tab" testID="tab-rodante">
+              <Text style={[estilos.tabTexto, tab === 'rodante' && estilos.tabTextoActivo]}>Carga rodante</Text>
+              {rodanteListo && <Ionicons name="checkmark-circle" size={18} color={colores.verde} />}
+            </Pressable>
+          )}
         </View>
 
         <View style={estilos.leyenda}>
@@ -563,7 +604,26 @@ function Contenido(props: {
           </View>
         </View>
 
-        {tab === 'pesaje' ? (
+        {tab === 'rodante' && props.esCamiones ? (
+          <>
+            <Text style={estilos.sugerida}>Ensayo de carga rodante: solo se digita la indicación de salida (I).</Text>
+            <TablaEncabezado columnas={['Carga L (' + unidad + ')', 'Salida I', 'Error E', 'EMP']} />
+            {ETIQUETAS_RODANTE.map((etiqueta, i) => (
+              <View key={etiqueta}>
+                <Text style={estilos.etiquetaSeccion}>{etiqueta.toUpperCase()}</Text>
+                <FilaTabla
+                  carga={{ valor: rodante[i].carga, onCambio: (t) => setRodante((rs) => rs.map((x, j) => (j === i ? { ...x, carga: t } : x))), clave: `r-${i}-l` }}
+                  indicacion={{ valor: rodante[i].indicacion, entero: !admiteDecimales(maxDec), onCambio: (t) => setRodante((rs) => rs.map((x, j) => (j === i ? { ...x, indicacion: limpiarIndicacion(t, x.indicacion, maxDec) } : x))), clave: `r-${i}-i` }}
+                  calc={rCalc[i]}
+                  editable={puede}
+                  refs={refs}
+                />
+              </View>
+            ))}
+            <Text style={estilos.formula}>E = I − L · EMP según clase {clase ?? '—'} y e = {formatoDivision(e, unidad)}.</Text>
+            <EstadoValidacion {...estadoValidacionPesaje(clase, e, rodante)} />
+          </>
+        ) : tab === 'pesaje' ? (
           <>
             <TablaEncabezado columnas={['Carga L (' + unidad + ')', 'Indicación I', 'Error E', 'EMP']} />
             {pesaje.map((p, i) => (
@@ -930,6 +990,8 @@ interface CampoFila {
   /** Solo números enteros (indicación I de un equipo con e entera). */
   entero?: boolean;
 }
+
+const ETIQUETAS_RODANTE = ['Inicio', 'Medio', 'Final'] as const;
 
 function FilaTabla(props: {
   carga?: CampoFila;

@@ -60,6 +60,11 @@ export interface LecturaExcentricidad extends LecturaGuardada {
   posicion: number;
 }
 
+/** Carga rodante de una balanza de camiones: orden 1 = Inicio, 2 = Medio, 3 = Final. I es la indicación de salida. */
+export interface LecturaRodante extends Omit<LecturaGuardada, 'critico'> {
+  orden: number;
+}
+
 export interface EncargadoEnsayo {
   idUsuario: number;
   nombre: string;
@@ -73,6 +78,8 @@ export interface Ensayos {
   pesaje: LecturaPesaje[];
   excentricidad: LecturaExcentricidad[];
   encargado: EncargadoEnsayo | null;
+  /** Solo balanzas de camiones. Puede faltar en servidores anteriores. */
+  rodante?: LecturaRodante[];
 }
 
 export interface GuardarEnsayos {
@@ -85,6 +92,8 @@ export interface GuardarEnsayos {
   finalizar: boolean;
   /** Posiciones de excentricidad por carga cuando el tipo de equipo lleva una por celda (plataforma, camiones); sin valor rigen las de la forma del plato. */
   posiciones?: number;
+  /** Carga rodante (solo camiones): hasta 3 filas (inicio, medio y final) con carga L e indicación de salida I. Sin la clave el servidor no toca lo guardado. */
+  rodante?: { carga: number; indicacion: number | null }[];
 }
 
 const ruta = (idOs: number, idOsEquipo: number) =>
@@ -151,6 +160,7 @@ export function ensayosDesdeCabecera(cab: CabeceraInforme, trabajo: TrabajoEquip
     pesaje: [],
     excentricidad: [],
     encargado: null,
+    rodante: [],
   };
 }
 
@@ -193,6 +203,7 @@ export async function ajustarEspecificacionEquipo(
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const demo = {
   g: null as GuardarEnsayos | null,
+  rodante: [] as { carga: number; indicacion: number | null }[],
   finalizado: false,
   motivo: null as string | null,
   espec: null as EspecificacionEquipo | null,
@@ -222,6 +233,10 @@ function ensayosDemo(idOs: number, idOsEquipo: number): Ensayos {
     pesaje,
     excentricidad,
     encargado: { idUsuario: 9, nombre: 'Carlos Ramos', cargo: 'Jefe de Metrología', telefono: '987 456 123', area: 'metrologia' },
+    rodante: demo.rodante.map((r, i) => {
+      const ev = evaluar(CLASE, E, r.carga, r.indicacion);
+      return { orden: i + 1, carga: r.carga, indicacion: r.indicacion, error: ev.error, emp: ev.emp, resultado: ev.resultado };
+    }),
   };
 }
 
@@ -236,6 +251,7 @@ const mockEnsayos = {
       || g.excentricidad.some((c) => c.lecturas.some((l) => empDe(CLASE, E, c.carga) !== null && l !== null && evaluar(CLASE, E, c.carga, l).resultado === 'no_conforme'));
     if (g.finalizar && criticos && !g.motivoErrorCritico) throw new Error('Hay un error crítico: corrige la lectura, repite el ensayo o usa "Guardar de todas formas" con un motivo.');
     demo.g = g;
+    if (g.rodante) demo.rodante = g.rodante;
     demo.motivo = criticos ? (g.motivoErrorCritico ?? null) : null;
     demo.finalizado = g.finalizar;
     return { mensaje: g.finalizar ? 'Ensayo finalizado.' : 'Ensayo guardado.', ensayos: ensayosDemo(idOs, idOsEquipo) };
