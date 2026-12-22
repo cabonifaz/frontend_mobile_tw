@@ -53,7 +53,7 @@ import {
   textoSeveridad,
   type FallaEditable,
 } from '@/utilidades/informe';
-import { celdasDe, esPasoComun, formatoParaGuardar, renglonesDe, tipoFormatoDe, type FormatoEquipo } from '@/utilidades/formatoEquipo';
+import { celdasAGuardar, esPasoComun, formatoParaGuardar, renglonesDe, tipoFormatoDe, type FormatoEquipo } from '@/utilidades/formatoEquipo';
 import { pesoEnKg } from '@/utilidades/pesos';
 import { leerNumero, textoNumero } from '@/utilidades/trabajo';
 import { TEXTO_EN_TELEFONO, cabeceraConPendientes, pendienteDe } from '@/utilidades/trabajoPendiente';
@@ -217,7 +217,7 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
     if (ed.respNombre !== undefined || ed.respCargo !== undefined || ed.respTelefono !== undefined) c.datos = cuerpoDatos(resp.nombre, resp.cargo, resp.telefono);
     if (detalleTocado) {
       const nums: number[] = [];
-      const visibles = porTipo ? celdas.slice(0, celdasDe(tipoFormato, cantidadCeldas)) : celdas;
+      const visibles = porTipo ? celdasAGuardar(celdas, tipoFormato, cantidadCeldas) : celdas;
       for (const t of visibles.filter((x) => x.trim())) {
         const n = leerNumero(t);
         if (n === null) return 'Las celdas (mV) deben ser números.';

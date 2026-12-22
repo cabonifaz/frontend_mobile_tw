@@ -105,6 +105,15 @@ export function celdasDe(tipo: TipoFormato, cantidad: number): number {
   return 0;
 }
 
+/**
+ * Celdas (mV) que se guardan al elegir o cambiar el tipo de equipo. Un tipo que maneja celdas (unicelda 1, plataforma 4, camiones las que elija el técnico) se queda
+ * con las suyas. Un tipo que no las maneja (laboratorio, sobremesa, determinadora, otros) conserva las que ya tenía el equipo: no las borra.
+ */
+export function celdasAGuardar(celdas: string[], tipo: TipoFormato, cantidad: number): string[] {
+  const n = celdasDe(tipo, cantidad);
+  return n > 0 ? celdas.slice(0, n) : celdas;
+}
+
 /** Lo que se envía: solo los campos del tipo elegido, o el mensaje para el técnico si un número está mal escrito. */
 export function formatoParaGuardar(tipo: TipoFormato, f: FormatoEquipo): FormatoEquipo | string {
   const salida: FormatoEquipo = { tipo };
