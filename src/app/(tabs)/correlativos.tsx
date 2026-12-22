@@ -18,6 +18,8 @@ import { colores, radios } from '@/tema/colores';
 import {
   codigosCortos,
   correlativoValido,
+  EJEMPLO_CORRELATIVO,
+  MAX_CORRELATIVO,
   equipoCapacidad,
   etiquetaTicket,
   normalizarCorrelativo,
@@ -29,8 +31,6 @@ import {
   textoUsados,
   toastAsignado,
 } from '@/utilidades/correlativos';
-
-const FORMATO_OK = /^CC-\d{4}-\d{4}$/;
 
 /**
  * HU-34 — Correlativos de Metrología (Jefe de Metrología): las solicitudes de los técnicos. KPIs (Pendientes · Asignados hoy · Reservados), los tickets pendientes
@@ -82,7 +82,7 @@ export default function PantallaCorrelativos() {
 
   async function asignar(t: TicketJefatura) {
     const escrito = editando === t.idTicket ? valor : '';
-    if (!correlativoValido(escrito)) return setMensaje('El correlativo debe tener el formato CC-0000-2026.');
+    if (!correlativoValido(escrito)) return setMensaje(`El correlativo puede tener hasta ${MAX_CORRELATIVO} caracteres.`);
     setAsignando(t.idTicket);
     setMensaje(null);
     try {
@@ -108,7 +108,7 @@ export default function PantallaCorrelativos() {
 
   async function guardarCorreccion(t: TicketJefatura) {
     const nuevo = normalizarCorrelativo(corrValor);
-    if (!FORMATO_OK.test(nuevo)) return setCorrError('El correlativo debe tener el formato CC-0000-2026.');
+    if (!nuevo || nuevo.length > MAX_CORRELATIVO) return setCorrError(nuevo ? `El correlativo puede tener hasta ${MAX_CORRELATIVO} caracteres.` : 'Escribe el correlativo.');
     const cambios: { correlativo?: string; idResponsable?: number } = {};
     if (nuevo !== (t.correlativo ?? '')) cambios.correlativo = nuevo;
     if (corrResp && Number(corrResp) !== (t.idResponsable ?? 0)) cambios.idResponsable = Number(corrResp);
@@ -221,8 +221,8 @@ export default function PantallaCorrelativos() {
                             {editando === t.idTicket ? (
                               <TextInput
                                 value={valor}
-                                onChangeText={(x) => setValor(x.toUpperCase().slice(0, 12))}
-                                placeholder={k.siguienteSugerido ?? 'CC-0000-2026'}
+                                onChangeText={(x) => setValor(x.toUpperCase().slice(0, MAX_CORRELATIVO))}
+                                placeholder={k.siguienteSugerido ?? EJEMPLO_CORRELATIVO}
                                 placeholderTextColor={colores.placeholder}
                                 autoCapitalize="characters"
                                 autoCorrect={false}
@@ -293,10 +293,10 @@ export default function PantallaCorrelativos() {
                       <Text style={estilos.sugeridoEtiqueta}>CORRELATIVO</Text>
                       <TextInput
                         value={corrValor}
-                        onChangeText={(x) => setCorrValor(x.toUpperCase().slice(0, 12))}
+                        onChangeText={(x) => setCorrValor(x.toUpperCase().slice(0, MAX_CORRELATIVO))}
                         autoCapitalize="characters"
                         autoCorrect={false}
-                        placeholder="CC-0000-2026"
+                        placeholder={EJEMPLO_CORRELATIVO}
                         placeholderTextColor={colores.placeholder}
                         style={estilos.sugeridoInput}
                         testID="corregir-correlativo"
@@ -414,7 +414,7 @@ const estilos = StyleSheet.create({
   sugerido: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colores.primarioSuave, borderWidth: 1, borderColor: '#BFDBFE', borderRadius: radios.tarjeta, padding: 14, marginBottom: 12 },
   sugeridoEtiqueta: { fontSize: 12.5, fontWeight: '800', color: colores.textoSecundario, letterSpacing: 0.8 },
   sugeridoValor: { fontSize: 30, fontWeight: '800', color: colores.primario, marginTop: 4 },
-  sugeridoInput: { fontSize: 26, fontWeight: '800', color: colores.primario, marginTop: 2, padding: 0, borderBottomWidth: 1.5, borderBottomColor: colores.primario },
+  sugeridoInput: { fontSize: 22, fontWeight: '800', color: colores.primario, marginTop: 2, padding: 0, borderBottomWidth: 1.5, borderBottomColor: colores.primario },
   enlaceCorregir: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
   enlaceCorregirTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
   correccion: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colores.borde },

@@ -298,7 +298,7 @@ export async function generarReservaJefatura(token: string): Promise<ReservaGene
   return (await solicitar<ReservaGenerada>(`${base}/jefatura/reserva`, { token, metodo: 'POST' })).datos ?? { generados: 0, tecnicos: 0 };
 }
 
-/** Asigna el correlativo al ticket: vacío = el siguiente sugerido; si no, el escrito (CC-0000-AAAA). */
+/** Asigna el correlativo al ticket: vacío = el siguiente sugerido; si no, el escrito (formato libre, hasta 20 caracteres). */
 export async function asignarCorrelativo(token: string, idTicket: number, correlativo: string): Promise<{ mensaje: string; datos: Asignacion | null }> {
   if (entorno.usarMock) return mock.asignar(idTicket, correlativo);
   const r = await solicitar<Asignacion>(`${base}/jefatura/tickets/${enc(idTicket)}/asignar`, {
@@ -320,7 +320,7 @@ export interface CorrelativoEditado {
 }
 
 /**
- * Corrige el correlativo (CC-0000-AAAA) y/o el metrólogo responsable de un ticket ya asignado y aún sin usar en el certificado. Lo que no se envía no cambia.
+ * Corrige el correlativo (formato libre) y/o el metrólogo responsable de un ticket ya asignado y aún sin usar en el certificado. Lo que no se envía no cambia.
  * El responsable es quien sale como responsable en los PDF del cliente y en la cabecera del informe. Exige conexión.
  */
 export async function editarCorrelativo(
@@ -537,7 +537,7 @@ const mock = {
     if (!t) throw new ErrorApi('Ticket no encontrado.', 400, 1);
     if (t.estado !== 'solicitado') throw new ErrorApi(`${t.numero} ya tiene el correlativo ${t.correlativo ?? ''}.`, 400, 1);
     const cod = correlativo.trim() ? correlativo.trim().toUpperCase() : codigo(demo.siguiente);
-    if (!/^CC-\d{4}-\d{4}$/.test(cod)) throw new ErrorApi('El correlativo debe tener el formato CC-0000-2026.', 400, 1);
+    if (cod.length > 20) throw new ErrorApi('El correlativo puede tener hasta 20 caracteres.', 400, 1);
     t.estado = 'asignado';
     t.correlativo = cod;
     t.asignadoEn = ahoraLima();
@@ -556,7 +556,7 @@ const mock = {
     if (!t) throw new ErrorApi('Ticket no encontrado.', 400, 1);
     if (t.estado !== 'asignado') throw new ErrorApi(`${t.numero} no se puede corregir.`, 400, 1);
     const cod = cambios.correlativo?.trim().toUpperCase();
-    if (cod && !/^CC-\d{4}-\d{4}$/.test(cod)) throw new ErrorApi('El correlativo debe tener el formato CC-0000-2026.', 400, 1);
+    if (cod && cod.length > 20) throw new ErrorApi('El correlativo puede tener hasta 20 caracteres.', 400, 1);
     if (cod && demo.tickets.some((x) => x.id !== t.id && x.correlativo === cod)) throw new ErrorApi(`El correlativo ${cod} ya está asignado, reservado o usado.`, 400, 1);
     const resp = cambios.idResponsable ? RESPONSABLES_DEMO.find((r) => r.idUsuario === cambios.idResponsable) : undefined;
     if (cambios.idResponsable && !resp) throw new ErrorApi('El responsable debe ser un usuario activo del área de Metrología.', 400, 1);

@@ -7,7 +7,9 @@ import { colores } from '@/tema/colores';
  */
 
 export const MAX_OBSERVACION = 300;
-const FORMATO_CORRELATIVO = /^CC-\d{4}-\d{4}$/;
+/** El correlativo lo genera la empresa en otro sistema: el formato es libre (CC-0000-2026 es solo un ejemplo) y llega hasta 20 caracteres. */
+export const MAX_CORRELATIVO = 20;
+export const EJEMPLO_CORRELATIVO = 'Ej.: CC-0000-2026';
 
 export interface Etiqueta {
   texto: string;
@@ -104,10 +106,9 @@ export function normalizarCorrelativo(texto: string): string {
   return texto.trim().toUpperCase();
 }
 
-/** ¿Tiene el formato CC-####-AAAA? Vacío cuenta como válido (se usa el sugerido). */
+/** Formato libre: solo se limita el largo. Vacío cuenta como válido (se usa el sugerido). */
 export function correlativoValido(texto: string): boolean {
-  const t = normalizarCorrelativo(texto);
-  return t === '' || FORMATO_CORRELATIVO.test(t);
+  return normalizarCorrelativo(texto).length <= MAX_CORRELATIVO;
 }
 
 /** Texto bajo "Usar correlativo" cuando todavía no hay uno asignado. */
