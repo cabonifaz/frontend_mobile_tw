@@ -4,11 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
-import { asignarCorrelativo, generarReservaJefatura, obtenerCorrelativosJefaturaConRespaldo, type TicketJefatura } from '@/api/correlativos';
+import { asignarCorrelativo, editarCorrelativo, generarReservaJefatura, obtenerCorrelativosJefaturaConRespaldo, type TicketJefatura } from '@/api/correlativos';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { Selector } from '@/componentes/Selector';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
@@ -29,6 +30,8 @@ import {
   toastAsignado,
 } from '@/utilidades/correlativos';
 
+const FORMATO_OK = /^CC-\d{4}-\d{4}$/;
+
 /**
  * HU-34 — Correlativos de Metrología (Jefe de Metrología): las solicitudes de los técnicos. KPIs (Pendientes · Asignados hoy · Reservados), los tickets pendientes
  * desplegables (técnico, orden, equipo, tipo de certificado, patrón y resultado) con el SIGUIENTE CORRELATIVO SUGERIDO (editable) y "Asignar correlativo", que avisa al
@@ -46,6 +49,12 @@ export default function PantallaCorrelativos() {
   const [valor, setValor] = useState('');
   const [asignando, setAsignando] = useState<number | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
+  // Corregir el correlativo y el responsable de un ticket ya asignado y sin usar (antes de emitir el documento)
+  const [corrigiendo, setCorrigiendo] = useState<number | null>(null);
+  const [corrValor, setCorrValor] = useState('');
+  const [corrResp, setCorrResp] = useState<string | null>(null);
+  const [corrError, setCorrError] = useState<string | null>(null);
+  const [corrGuardando, setCorrGuardando] = useState(false);
   const [toast, setToast] = useState<{ titulo: string; detalle: string } | null>(null);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (t) => {
@@ -89,6 +98,42 @@ export default function PantallaCorrelativos() {
       setAsignando(null);
     }
   }
+
+  function abrirCorreccion(t: TicketJefatura) {
+    setCorrigiendo(t.idTicket);
+    setCorrValor(t.correlativo ?? '');
+    setCorrResp(t.idResponsable ? String(t.idResponsable) : null);
+    setCorrError(null);
+  }
+
+  async function guardarCorreccion(t: TicketJefatura) {
+    const nuevo = normalizarCorrelativo(corrValor);
+    if (!FORMATO_OK.test(nuevo)) return setCorrError('El correlativo debe tener el formato CC-0000-2026.');
+    const cambios: { correlativo?: string; idResponsable?: number } = {};
+    if (nuevo !== (t.correlativo ?? '')) cambios.correlativo = nuevo;
+    if (corrResp && Number(corrResp) !== (t.idResponsable ?? 0)) cambios.idResponsable = Number(corrResp);
+    if (!cambios.correlativo && !cambios.idResponsable) return setCorrError('No hay cambios que guardar.');
+    setCorrGuardando(true);
+    setCorrError(null);
+    try {
+      await editarCorrelativo(token, t.idTicket, cambios);
+      setCorrigiendo(null);
+      setToast({ titulo: 'Correlativo actualizado', detalle: `${t.numero} · el responsable y el número ya salen así en los documentos.` });
+      setTimeout(() => setToast(null), 4500);
+      await recargar();
+    } catch (e) {
+      setCorrError(e instanceof Error ? e.message : 'No se pudo corregir el correlativo.');
+    } finally {
+      setCorrGuardando(false);
+    }
+  }
+
+  const opcionesResponsable = (t: TicketJefatura) => {
+    const lista = (panel?.responsables ?? []).map((r) => ({ valor: String(r.idUsuario), texto: r.nombre }));
+    // El actual siempre se puede elegir, aunque ya no figure entre los técnicos de Metrología
+    if (t.idResponsable && !lista.some((o) => o.valor === String(t.idResponsable))) lista.unshift({ valor: String(t.idResponsable), texto: t.responsable ?? 'Responsable actual' });
+    return lista;
+  };
 
   return (
     <SafeAreaView style={estilos.area} edges={['top']}>
@@ -232,6 +277,44 @@ export default function PantallaCorrelativos() {
                     <Ionicons name="checkmark-circle" size={20} color={colores.verde} />
                     <Text style={estilos.asignadoTexto}>{textoAsignado(t.correlativo, t.asignadoEn, t.asignadoPor)}</Text>
                   </View>
+                  {!!t.responsable && (
+                    <Text style={estilos.ticketSub} testID={`responsable-${t.numero}`}>
+                      Responsable en los documentos: {t.responsable}
+                    </Text>
+                  )}
+                  {t.estado === 'asignado' && corrigiendo !== t.idTicket && (
+                    <Pressable onPress={() => abrirCorreccion(t)} style={estilos.enlaceCorregir} accessibilityRole="button" testID={`corregir-${t.numero}`}>
+                      <Ionicons name="create-outline" size={20} color={colores.primario} />
+                      <Text style={estilos.enlaceCorregirTexto}>Corregir correlativo o responsable</Text>
+                    </Pressable>
+                  )}
+                  {t.estado === 'asignado' && corrigiendo === t.idTicket && (
+                    <View style={estilos.correccion}>
+                      <Text style={estilos.sugeridoEtiqueta}>CORRELATIVO</Text>
+                      <TextInput
+                        value={corrValor}
+                        onChangeText={(x) => setCorrValor(x.toUpperCase().slice(0, 12))}
+                        autoCapitalize="characters"
+                        autoCorrect={false}
+                        placeholder="CC-0000-2026"
+                        placeholderTextColor={colores.placeholder}
+                        style={estilos.sugeridoInput}
+                        testID="corregir-correlativo"
+                      />
+                      <View style={{ marginTop: 12 }}>
+                        <Selector etiqueta="Responsable en los documentos" placeholder="Elige al metrólogo" opciones={opcionesResponsable(t)} valor={corrResp} onCambio={setCorrResp} conBusqueda testID="corregir-responsable" />
+                      </View>
+                      {!!corrError && <Text style={estilos.correccionError}>{corrError}</Text>}
+                      <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                        <View style={{ flex: 1 }}>
+                          <Boton titulo="Cancelar" variante="secundario" onPress={() => setCorrigiendo(null)} deshabilitado={corrGuardando} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Boton titulo="Guardar" onPress={() => void guardarCorreccion(t)} cargando={corrGuardando} deshabilitado={corrGuardando} />
+                        </View>
+                      </View>
+                    </View>
+                  )}
                 </View>
               );
             })}
@@ -332,6 +415,10 @@ const estilos = StyleSheet.create({
   sugeridoEtiqueta: { fontSize: 12.5, fontWeight: '800', color: colores.textoSecundario, letterSpacing: 0.8 },
   sugeridoValor: { fontSize: 30, fontWeight: '800', color: colores.primario, marginTop: 4 },
   sugeridoInput: { fontSize: 26, fontWeight: '800', color: colores.primario, marginTop: 2, padding: 0, borderBottomWidth: 1.5, borderBottomColor: colores.primario },
+  enlaceCorregir: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  enlaceCorregirTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
+  correccion: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colores.borde },
+  correccionError: { color: colores.rojo, fontSize: 14, marginTop: 8 },
   asignadoFila: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
   asignadoTexto: { flex: 1, color: colores.verde, fontSize: 16, fontWeight: '600' },
   tarjeta: { backgroundColor: colores.blanco, borderWidth: 1, borderColor: colores.bordeSuave, borderRadius: radios.tarjeta, padding: 16 },

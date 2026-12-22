@@ -143,6 +143,9 @@ export interface TicketJefatura {
   asignadoPor: string | null;
   /** El técnico lo pidió en ruta a la planta, antes de los ensayos ("Pedir correlativo anticipado"). Las API anteriores no lo envían. */
   anticipado?: boolean;
+  /** El metrólogo que sale como responsable en los PDF del cliente (por defecto el técnico solicitante). Las API anteriores no lo envían. */
+  idResponsable?: number | null;
+  responsable?: string | null;
 }
 
 export interface ReservaTecnico {
@@ -158,6 +161,8 @@ export interface CorrelativosJefatura {
   kpis: KpisCorrelativos;
   tickets: TicketJefatura[];
   reserva: ReservaTecnico[];
+  /** Metrólogos que pueden figurar como responsable del correlativo. */
+  responsables?: { idUsuario: number; nombre: string }[];
 }
 
 export interface Asignacion {
@@ -304,6 +309,30 @@ export async function asignarCorrelativo(token: string, idTicket: number, correl
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
 
+export interface CorrelativoEditado {
+  idTicket: number;
+  numero: string;
+  estado: string;
+  correlativo: string;
+  idResponsable: number | null;
+  responsable: string | null;
+  tecnico: string | null;
+}
+
+/**
+ * Corrige el correlativo (CC-0000-AAAA) y/o el metrólogo responsable de un ticket ya asignado y aún sin usar en el certificado. Lo que no se envía no cambia.
+ * El responsable es quien sale como responsable en los PDF del cliente y en la cabecera del informe. Exige conexión.
+ */
+export async function editarCorrelativo(
+  token: string,
+  idTicket: number,
+  cambios: { correlativo?: string; idResponsable?: number },
+): Promise<{ mensaje: string; datos: CorrelativoEditado | null }> {
+  if (entorno.usarMock) return mock.editar(idTicket, cambios);
+  const r = await solicitar<CorrelativoEditado>(`${base}/jefatura/tickets/${enc(idTicket)}`, { token, metodo: 'PUT', cuerpo: cambios });
+  return { mensaje: r.mensaje, datos: r.datos ?? null };
+}
+
 // ── Con respaldo: sin conexión se ve lo último guardado ───────────────────────────────────
 
 const respaldo = <T>(demo: () => Promise<T>, nombre: string, consulta: () => Promise<T>, idUsuario: number): Promise<ConRespaldo<T>> =>
@@ -344,6 +373,8 @@ interface TicketDemo {
   asignadoEn: string | null;
   asignadoPor: string | null;
   anticipado?: boolean;
+  idResponsable?: number;
+  responsable?: string;
 }
 
 const demo = {
@@ -372,10 +403,17 @@ const aTecnico = (t: TicketDemo): TicketCorrelativo => ({
   correlativo: t.correlativo, asignadoEn: t.asignadoEn, asignadoPor: t.asignadoPor, puedeUsar: t.estado === 'asignado' && demo.certificado === null && t.codigo === 'BAL-012' && t.correlativo !== null,
 });
 
+const RESPONSABLES_DEMO = [
+  { idUsuario: 11, nombre: 'Juan Pérez' },
+  { idUsuario: 12, nombre: 'Karina Flores' },
+  { idUsuario: 13, nombre: 'Luis Medina' },
+];
+
 const aJefatura = (t: TicketDemo): TicketJefatura => ({
   idTicket: t.id, numero: t.numero, estado: t.estado, tecnico: t.tecnico, numeroOs: t.numeroOs, equipo: t.equipo, codigoEquipo: t.codigo, capacidad: t.capacidad,
   tipoCertificado: t.tipo, observacion: t.observacion || null, patron: t.patron, resultado: t.resultado, solicitadoEn: t.solicitadoEn, minutos: t.minutos,
   correlativo: t.correlativo, asignadoEn: t.asignadoEn, asignadoPor: t.asignadoPor, anticipado: t.anticipado ?? false,
+  idResponsable: t.idResponsable ?? RESPONSABLES_DEMO.find((r) => r.nombre === t.tecnico)?.idUsuario ?? null, responsable: t.responsable ?? t.tecnico,
 });
 
 /** Objetivos de la OS demo para "Pedir correlativo anticipado". */
@@ -484,6 +522,7 @@ const mock = {
     return {
       kpis: { pendientes: pendientes.length, asignadosHoy: demo.asignadosHoy, reservados: 10, siguienteSugerido: codigo(demo.siguiente), reservaDiaria: 2 },
       tickets: [...pendientes, ...demo.tickets.filter((t) => t.estado !== 'solicitado' && t.asignadoPor === 'Ana Torres' && t.id !== 238)].map(aJefatura),
+      responsables: RESPONSABLES_DEMO,
       reserva: [
         { idUsuario: 11, tecnico: 'Juan Pérez', libres: 2, codigosLibres: 'CC-1721-2026 · CC-1722-2026', usados: 0, usadosTexto: '' },
         { idUsuario: 12, tecnico: 'Karina Flores', libres: 2, codigosLibres: 'CC-1723-2026 · CC-1724-2026', usados: 0, usadosTexto: '' },
@@ -508,6 +547,28 @@ const mock = {
     return {
       mensaje: `Correlativo asignado · ${t.tecnico} ya puede usarlo en su certificado`,
       datos: { idTicket: t.id, numero: t.numero, estado: 'asignado', correlativo: cod, asignadoEn: t.asignadoEn, asignadoPor: 'Ana Torres', tecnico: t.tecnico, siguienteSugerido: codigo(demo.siguiente) },
+    };
+  },
+
+  async editar(idTicket: number, cambios: { correlativo?: string; idResponsable?: number }): Promise<{ mensaje: string; datos: CorrelativoEditado | null }> {
+    await esperar(300);
+    const t = demo.tickets.find((x) => x.id === idTicket);
+    if (!t) throw new ErrorApi('Ticket no encontrado.', 400, 1);
+    if (t.estado !== 'asignado') throw new ErrorApi(`${t.numero} no se puede corregir.`, 400, 1);
+    const cod = cambios.correlativo?.trim().toUpperCase();
+    if (cod && !/^CC-\d{4}-\d{4}$/.test(cod)) throw new ErrorApi('El correlativo debe tener el formato CC-0000-2026.', 400, 1);
+    if (cod && demo.tickets.some((x) => x.id !== t.id && x.correlativo === cod)) throw new ErrorApi(`El correlativo ${cod} ya está asignado, reservado o usado.`, 400, 1);
+    const resp = cambios.idResponsable ? RESPONSABLES_DEMO.find((r) => r.idUsuario === cambios.idResponsable) : undefined;
+    if (cambios.idResponsable && !resp) throw new ErrorApi('El responsable debe ser un usuario activo del área de Metrología.', 400, 1);
+    if (!cod && !resp) throw new ErrorApi('No hay cambios que guardar.', 400, 1);
+    if (cod) t.correlativo = cod;
+    if (resp) {
+      t.idResponsable = resp.idUsuario;
+      t.responsable = resp.nombre;
+    }
+    return {
+      mensaje: 'Correlativo actualizado.',
+      datos: { idTicket: t.id, numero: t.numero, estado: 'asignado', correlativo: t.correlativo ?? '', idResponsable: t.idResponsable ?? null, responsable: t.responsable ?? t.tecnico, tecnico: t.tecnico },
     };
   },
 };
