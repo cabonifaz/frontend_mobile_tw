@@ -174,9 +174,7 @@ export function MapaOSM({ pines, alto = 320, vacio = 'Aún no hay posiciones GPS
       {ancho > 0 && lineas.map((l) => tramosDeLinea(l, vista.zoom, izquierda, arriba, ancho, alto))}
 
       {ancho > 0 &&
-        pines.map((p) => {
-          const px = mundoX(p.longitud, vista.zoom) - izquierda;
-          const py = mundoY(p.latitud, vista.zoom) - arriba;
+        separarPines(pines, vista.zoom, izquierda, arriba).map(({ p, x: px, y: py }) => {
           if (px < -40 || px > ancho + 40 || py < -40 || py > alto + 40) return null;
           const t = p.tamano ?? 38;
           return (
@@ -225,6 +223,38 @@ export function MapaOSM({ pines, alto = 320, vacio = 'Aún no hay posiciones GPS
       </View>
     </View>
   );
+}
+
+/**
+ * Posición en pantalla de cada pin. Los pines que quedan uno encima de otro (técnicos en la misma ubicación o muy cerca para el zoom actual) se abren en
+ * abanico alrededor de su punto común, para que cada uno se vea y se pueda tocar. Al acercar el mapa se separan solos y vuelven a su sitio real.
+ */
+function separarPines(pines: PinMapa[], zoom: number, izquierda: number, arriba: number) {
+  const base = pines.map((p) => ({ p, x: mundoX(p.longitud, zoom) - izquierda, y: mundoY(p.latitud, zoom) - arriba }));
+  const grupos: (typeof base)[] = [];
+  for (const b of base) {
+    const t = b.p.tamano ?? 38;
+    const grupo = grupos.find((g) => g.some((o) => Math.hypot(o.x - b.x, o.y - b.y) < (t + (o.p.tamano ?? 38)) / 2 - 4));
+    if (grupo) grupo.push(b);
+    else grupos.push([b]);
+  }
+  const salida: typeof base = [];
+  for (const g of grupos) {
+    if (g.length === 1) {
+      salida.push(g[0]);
+      continue;
+    }
+    const cx = g.reduce((a, o) => a + o.x, 0) / g.length;
+    const cy = g.reduce((a, o) => a + o.y, 0) / g.length;
+    const t = Math.max(...g.map((o) => o.p.tamano ?? 38));
+    // Radio para que los vecinos del círculo no se toquen (2 pines: lado a lado)
+    const radio = g.length === 2 ? t / 2 + 2 : (t + 4) / (2 * Math.sin(Math.PI / g.length));
+    g.forEach((o, i) => {
+      const ang = -Math.PI / 2 + (2 * Math.PI * i) / g.length + (g.length === 2 ? Math.PI / 2 : 0);
+      salida.push({ p: o.p, x: cx + radio * Math.cos(ang), y: cy + radio * Math.sin(ang) });
+    });
+  }
+  return salida;
 }
 
 /** Tramos de una línea como barras rectas con los extremos redondeados (sin librería de dibujo); solo los que caen dentro del mapa. */
