@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
@@ -84,7 +84,7 @@ export default function PantallaEnsayos() {
   // Lo reemplazado al finalizar solo vale hasta que se envía algo: después se vuelve a leer del servidor
   const reemplazo = reemplazoGuardado && reemplazoGuardado.enviadas === enviadas ? reemplazoGuardado : null;
 
-  const { datos, cargando: cargandoServidor, error } = useConsulta(async (token) => {
+  const { datos, cargando: cargandoServidor, error, recargar } = useConsulta(async (token) => {
     if (!valido) throw new ErrorApi('Servicio o equipo no válido.', 400, 1);
     const [r, cargos] = await Promise.all([
       obtenerEnsayosConRespaldo(token, usuario?.idUsuario ?? 0, idOs, idOsEquipo),
@@ -101,6 +101,18 @@ export default function PantallaEnsayos() {
     return { ensayos: r.datos, sinLecturas, formato, informe, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
   }, `${params.id ?? ''}|${params.equipo ?? ''}|${enviadas}`);
   const cargando = cargandoServidor || !cargado;
+
+  // La pantalla queda montada al ir a la cabecera del informe: al volver se lee otra vez, para que las posiciones sigan el tipo de equipo y las celdas que se acaban de guardar
+  const primeraVez = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (primeraVez.current) {
+        primeraVez.current = false;
+        return;
+      }
+      void recargar();
+    }, [recargar]),
+  );
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const ensayos = useMemo(() => {
@@ -171,7 +183,7 @@ export default function PantallaEnsayos() {
           )}
           <Contenido
             idUsuario={usuario?.idUsuario ?? 0}
-            key={`${reemplazo?.version ?? 0}-${posicionesTipo ?? 'forma'}`}
+            key={`${reemplazo?.version ?? 0}`}
             posicionesTipo={posicionesTipo}
             ensayos={ensayos}
             token={sesion?.token ?? ''}
@@ -239,6 +251,13 @@ function Contenido(props: {
     if (g.length > 0) return g;
     return [{ carga: '', lecturas: Array<string>(props.posicionesTipo ?? posicionesDe(formaInicial)).fill('') }];
   });
+  // Si el tipo de equipo o sus celdas cambian, cada carga de excentricidad pasa a tener las posiciones nuevas (lo ya escrito se conserva)
+  const nPosiciones = props.posicionesTipo ?? posicionesDe(forma);
+  const [posicionesAplicadas, setPosicionesAplicadas] = useState(nPosiciones);
+  if (posicionesAplicadas !== nPosiciones) {
+    setPosicionesAplicadas(nPosiciones);
+    setGrupos((gs) => gs.map((g) => ({ ...g, lecturas: Array.from({ length: nPosiciones }, (_, i) => g.lecturas[i] ?? '') })));
+  }
   const [tab, setTab] = useState<'pesaje' | 'excentricidad'>('pesaje');
   const [abierto, setAbierto] = useState<number | null>(0);
   const [vista, setVista] = useState<'ensayo' | 'resumen'>(c.finalizado ? 'resumen' : 'ensayo');
