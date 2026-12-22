@@ -12,6 +12,7 @@ import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { CierreAnticipado } from '@/componentes/CierreAnticipado';
+import { ReprogramarPendientes } from '@/componentes/ReprogramarPendientes';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
 import { ModalEnlaceFirma } from '@/componentes/ModalEnlaceFirma';
@@ -320,6 +321,7 @@ export default function PantallaConstancia() {
               </Pressable>
             </View>
             <Text style={estilos.ayuda}>{ayudaGenerar(c.firmada, c.enlaceEnviado)}</Text>
+            {!c.cerradaEn && c.completos < c.informes && <ReprogramarPendientes idOs={idOs} />}
             {!c.cerradaEn && c.completos < c.informes && <CierreAnticipado idOs={idOs} />}
           </>
         )}
@@ -494,6 +496,7 @@ function Resultado({ k, cerrado, idOs, ocupado, error, onTerminar }: { k: Consta
       )}
 
       {!cerrado && !!error && <Aviso tipo="error" mensaje={error} />}
+      {!cerrado && c.completos < c.informes && <ReprogramarPendientes idOs={idOs} />}
       {!cerrado && c.completos < c.informes && <CierreAnticipado idOs={idOs} />}
       {!cerrado && c.puedeGenerar && c.completos >= c.informes && (
         <Pressable onPress={onTerminar} disabled={ocupado} style={[estilos.boton, estilos.botonOscuro, ocupado && { opacity: 0.45 }]} accessibilityRole="button" testID="terminar-cierre">

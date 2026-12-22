@@ -27,11 +27,11 @@ import { fechaHoraGasto } from '@/utilidades/gastos';
  * HU-31 — Detalle de una evidencia forzada (HU-12), un ensayo guardado con error (HU-10) o un gasto rendido (HU-26/27) para el jefe.
  *  - Evidencia, ensayo, reemplazo de equipo y cierre de una OS / OM con objetivos sin terminar: Aprobar o Rechazar (el motivo es obligatorio al rechazar). Gasto: Aprobar, Observar o Rechazar (motivo obligatorio al observar o rechazar; solo el Jefe de Operaciones).
  *  - El técnico recibe la notificación al instante y la decisión queda en la auditoría (lo hace el back, que además valida quién puede resolver).
- * Se abre desde Aprobaciones (?tipo=evidencia|ensayo|gasto|reemplazo|cierre&id=…).
+ * Se abre desde Aprobaciones (?tipo=evidencia|ensayo|gasto|reemplazo|cierre|reprogramacion&id=…).
  */
 type Accion = 'aprobar' | 'observar' | 'rechazar';
 const MAX_TEXTO = 500;
-const TITULO: Record<TipoDetalleAprobacion, string> = { evidencia: 'Evidencia forzada', ensayo: 'Ensayo con error', gasto: 'Solicitud de gasto', reemplazo: 'Reemplazo de equipo', cierre: 'Cierre de OS / OM' };
+const TITULO: Record<TipoDetalleAprobacion, string> = { evidencia: 'Evidencia forzada', ensayo: 'Ensayo con error', gasto: 'Solicitud de gasto', reemplazo: 'Reemplazo de equipo', cierre: 'Cierre de OS / OM', reprogramacion: 'Reprogramar lo pendiente' };
 
 const soles = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `S/ ${n.toFixed(2)}`);
 
@@ -41,7 +41,7 @@ export default function PantallaAprobacionDetalle() {
   const token = sesion?.token ?? '';
   const d = useDiseno();
   const params = useLocalSearchParams<{ tipo?: string; id?: string }>();
-  const tipo = (['evidencia', 'ensayo', 'gasto', 'reemplazo', 'cierre'] as const).find((t) => t === params.tipo) ?? null;
+  const tipo = (['evidencia', 'ensayo', 'gasto', 'reemplazo', 'cierre', 'reprogramacion'] as const).find((t) => t === params.tipo) ?? null;
   const id = Number(params.id);
   const valido = tipo !== null && Number.isInteger(id) && id > 0;
 
@@ -284,13 +284,15 @@ export default function PantallaAprobacionDetalle() {
                 ? `${c?.tecnico ?? 'El técnico'} recibirá tu observación y podrá corregir y reenviar el gasto.`
                 : tipo === 'cierre' && accion === 'aprobar'
                   ? `${c?.numeroOs ?? 'La orden'} se cerrará por completo, incluidas sus visitas, y ${c?.tecnico ?? 'el técnico'} no podrá retomarla.`
-                  : `${c?.tecnico ?? 'El técnico'} recibirá la notificación al instante y la decisión quedará en la auditoría.`}
+                  : tipo === 'reprogramacion' && accion === 'aprobar'
+                    ? `Los objetivos pendientes saldrán de la visita de hoy y quedarán por programar en ${c?.numeroOs ?? 'la misma orden'}. ${c?.tecnico ?? 'El técnico'} podrá cerrar la visita y Programación agendará la nueva.`
+                    : `${c?.tecnico ?? 'El técnico'} recibirá la notificación al instante y la decisión quedará en la auditoría.`}
             </Text>
             <Text style={estilos.modalCampo}>{accion === 'aprobar' ? 'Comentario (opcional)' : accion === 'observar' ? 'Qué debe corregir *' : 'Motivo del rechazo *'}</Text>
             <TextInput
               value={texto}
               onChangeText={setTexto}
-              placeholder={accion === 'aprobar' ? 'Ej.: Conforme.' : accion === 'observar' ? 'Ej.: La foto no se lee, vuelve a tomarla.' : tipo === 'reemplazo' ? 'Ej.: Ese equipo no es parte de este servicio.' : tipo === 'cierre' ? 'Ej.: Termina primero los equipos que faltan.' : 'Ej.: El comprobante no corresponde al servicio.'}
+              placeholder={accion === 'aprobar' ? 'Ej.: Conforme.' : accion === 'observar' ? 'Ej.: La foto no se lee, vuelve a tomarla.' : tipo === 'reemplazo' ? 'Ej.: Ese equipo no es parte de este servicio.' : tipo === 'cierre' ? 'Ej.: Termina primero los equipos que faltan.' : tipo === 'reprogramacion' ? 'Ej.: Intenta terminarlos hoy; el cliente solo da acceso este día.' : 'Ej.: El comprobante no corresponde al servicio.'}
               placeholderTextColor={colores.placeholder}
               maxLength={MAX_TEXTO}
               multiline

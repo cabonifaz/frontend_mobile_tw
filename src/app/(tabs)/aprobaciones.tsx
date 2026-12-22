@@ -33,6 +33,7 @@ const icono: Record<TipoAprobacion, keyof typeof Ionicons.glyphMap> = {
   gasto: 'receipt-outline',
   reemplazo: 'swap-horizontal-outline',
   cierre: 'lock-closed-outline',
+  reprogramacion: 'calendar-outline',
 };
 
 export default function PantallaAprobaciones() {

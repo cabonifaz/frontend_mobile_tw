@@ -521,6 +521,27 @@ En una OS, la pestaña Detalle Serv. de la cabecera cambia con el tipo de equipo
 
 Pedir el cierre no cambia la orden. Al aprobarlo, la OS y sus programaciones activas quedan `finalizada` (no se puede retomar) y un equipo en ejecución queda pausado. Script: `database/_aplicar_cierre_os_aprobacion.sql`.
 
+## Reprogramar lo pendiente de la visita (misma OS / OM)
+
+| Endpoint | SP | Tablas |
+|---|---|---|
+| `GET api/movil/servicios/{idOs}/reprogramacion` | `SP_ObtenerReprogramacionMovil` (+ `SP_ArmarPendientesVisitaMovil`) | `reprogramacion_os_solicitud`, `programacion_equipo`, `informe_tecnico` |
+| `POST api/movil/servicios/{idOs}/reprogramacion` `{ fecha, horaInicio, horaFin, motivo }` | `SP_SolicitarReprogramacionMovil` | `reprogramacion_os_solicitud`, `notificacion` |
+| `GET / PUT api/movil/aprobaciones/reprogramaciones/{id}` `{ aprobar, comentario }` | `SP_ObtenerAprobacionDetalleMovil` / `SP_ResolverReprogramacionMovil` | `programacion_equipo`, `os_equipo`, `reprogramacion_os_solicitud` |
+
+Al cerrar la jornada con objetivos sin concluir (pantalla Constancia, junto a «Terminar y cerrar el servicio») el técnico propone otra fecha para lo pendiente (fecha posterior a hoy en Lima, horario y motivo). Es la MISMA orden: no se crea otra OS / OM. Aparece en Aprobaciones del jefe del área (tipo `reprogramacion`, cuenta en el menú de Jefatura). Pedirla no cambia nada. **Al aprobarla** los objetivos de la visita que siguen sin informe generado salen de esa visita (`programacion_equipo.eliminado_en`): conservan todo lo avanzado (informe, ensayos, fotos; los que estaban en proceso quedan pausados), la visita puede cerrarse con sus firmas y constancia, y esos equipos quedan como pendientes por programar de la misma orden; se avisa al técnico, al personal de la OS y a Programación (Operaciones con `prog_bandeja`) con la fecha propuesta. **No depende de `PROGRAMACION_PARCIAL`**: la visita de la que salen los objetivos es la del técnico (`SP_ResolverVisitaReprogramacionMovil`: por visitas si el parámetro está en 1; si no, la programación vigente de la OS). En la intranet, **Programación Operativa › Pendientes** (`SP_ObtenerPendientesProgramacion`, base `SP_ArmarBaseProgramacion`) muestra esa OS/OM como «Pendiente por programar» (`reprogramacion_pendiente = 1`) con la fecha y el horario que propuso el técnico y `equipos_por_programar`; también cuenta en las tarjetas y en el tab. Solo cambia para las OS con una reprogramación aprobada; el resto de la programación no se toca. Con el parámetro apagado esa fila no ofrece «Programar» (`puede_programar = 0`, la OS ya tiene su programación activa): crear la nueva visita con `SP_CrearProgramacion` requiere encender la programación parcial. Script: `database/_aplicar_reprogramacion_pendientes.sql`.
+
+### Aprobar desde el Centro de Notificaciones de la intranet
+
+Las solicitudes de reprogramación de pendientes y de cierre de orden pedidas desde campo dejan al encargado del área una notificación `aprobacion_pendiente` (prioridad alta; módulo `programacion` o `control_campo`; `clave_alerta = 'aprobacion:<reprogramacion|cierre>:<idSolicitud>'`), que ya sale en la bandeja de la intranet. Para decidir desde ahí (el front la lee con estos dos endpoints, `[Authorize]` del usuario de la intranet; una notificación ajena responde «no encontrada»):
+
+| Endpoint | SP |
+|---|---|
+| `GET api/notificaciones/{idNotificacion}/aprobacion` → `{ tipo, idSolicitud, estado, puedeResolver, idOs, numeroOs, tecnico, titulo, detalle, motivo, comentario, resueltoPor }` | `SP_ObtenerAprobacionNotificacion` |
+| `PUT api/notificaciones/{idNotificacion}/aprobacion` `{ aprobar, comentario }` (comentario obligatorio al rechazar, ≤ 500) | `SP_ResolverAprobacionNotificacion` → `SP_ResolverReprogramacionMovil` / `SP_ResolverCierreOsMovil` |
+
+`puedeResolver` = sigue pendiente y el usuario es el encargado del área de la RQ (o supervisión general). Mismas reglas, avisos y auditoría que en la app. Al resolverse, la notificación queda leída. Falta la acción en el front de la intranet (Angular): botones Aprobar / Rechazar con comentario en el panel de detalle cuando `tipo = aprobacion_pendiente` y `puedeResolver`.
+
 ## Reloj marcador: qué se puede marcar
 
 Primero `inicio_labores`. Desde ahí quedan libres `inicio_refrigerio` (opcional) y `salida_planta`, en cualquier orden. Durante el refrigerio solo se acepta `fin_refrigerio`. `fin_labores` exige la salida de planta.
