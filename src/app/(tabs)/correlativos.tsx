@@ -10,7 +10,6 @@ import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { CampoResponsable } from '@/componentes/CampoResponsable';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
-import { Selector } from '@/componentes/Selector';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
@@ -117,7 +116,8 @@ export default function PantallaCorrelativos() {
     if (!nuevo || nuevo.length > MAX_CORRELATIVO) return setCorrError(nuevo ? `El correlativo puede tener hasta ${MAX_CORRELATIVO} caracteres.` : 'Escribe el correlativo.');
     const cambios: { correlativo?: string; idResponsable?: number } = {};
     if (nuevo !== (t.correlativo ?? '')) cambios.correlativo = nuevo;
-    if (corrResp && Number(corrResp) !== (t.idResponsable ?? 0)) cambios.idResponsable = Number(corrResp);
+    if (!corrResp) return setCorrError('Elige el responsable escribiendo su nombre.');
+    if (Number(corrResp) !== (t.idResponsable ?? 0)) cambios.idResponsable = Number(corrResp);
     if (!cambios.correlativo && !cambios.idResponsable) return setCorrError('No hay cambios que guardar.');
     setCorrGuardando(true);
     setCorrError(null);
@@ -135,9 +135,9 @@ export default function PantallaCorrelativos() {
   }
 
   const opcionesResponsable = (t: TicketJefatura) => {
-    const lista = (panel?.responsables ?? []).map((r) => ({ valor: String(r.idUsuario), texto: r.nombre }));
+    const lista = [...(panel?.responsables ?? [])];
     // El actual siempre se puede elegir, aunque ya no figure entre los técnicos de Metrología
-    if (t.idResponsable && !lista.some((o) => o.valor === String(t.idResponsable))) lista.unshift({ valor: String(t.idResponsable), texto: t.responsable ?? 'Responsable actual' });
+    if (t.idResponsable && !lista.some((o) => o.idUsuario === t.idResponsable)) lista.unshift({ idUsuario: t.idResponsable, nombre: t.responsable ?? 'Responsable actual' });
     return lista;
   };
 
@@ -305,7 +305,14 @@ export default function PantallaCorrelativos() {
                         testID="corregir-correlativo"
                       />
                       <View style={{ marginTop: 12 }}>
-                        <Selector etiqueta="Responsable en los documentos" placeholder="Elige al metrólogo" opciones={opcionesResponsable(t)} valor={corrResp} onCambio={setCorrResp} conBusqueda testID="corregir-responsable" />
+                        <CampoResponsable
+                          key={t.idTicket}
+                          opciones={opcionesResponsable(t)}
+                          valor={corrResp ? Number(corrResp) : null}
+                          onCambio={(id) => setCorrResp(id ? String(id) : null)}
+                          textoInicial={t.responsable ?? ''}
+                          testID="corregir-responsable"
+                        />
                       </View>
                       {!!corrError && <Text style={estilos.correccionError}>{corrError}</Text>}
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>

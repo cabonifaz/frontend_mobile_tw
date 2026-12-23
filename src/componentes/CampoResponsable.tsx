@@ -11,6 +11,8 @@ interface Props {
   /** El responsable elegido (id), o null si todavía no se eligió. */
   valor: number | null;
   onCambio: (idUsuario: number | null) => void;
+  /** Texto con el que arranca el campo (por ejemplo el responsable actual al corregir). */
+  textoInicial?: string;
   testID?: string;
 }
 
@@ -18,8 +20,8 @@ interface Props {
  * Responsable del correlativo: se escribe letra por letra y se elige de las coincidencias (no hay lista desplegable ni valor por defecto).
  * Con el campo vacío o sin coincidencias solo se señala al técnico que envía la solicitud como sugerencia.
  */
-export function CampoResponsable({ opciones, sugerido, valor, onCambio, testID }: Props) {
-  const [texto, setTexto] = useState('');
+export function CampoResponsable({ opciones, sugerido, valor, onCambio, textoInicial, testID }: Props) {
+  const [texto, setTexto] = useState(textoInicial ?? '');
   const elegido = valor != null ? (opciones.find((o) => o.idUsuario === valor) ?? (sugerido?.idUsuario === valor ? sugerido : null)) : null;
   const coincidencias = !elegido && texto.trim() ? filtrarResponsables(opciones, texto) : [];
 
