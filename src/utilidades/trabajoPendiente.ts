@@ -1,4 +1,4 @@
-import type { TrabajoPendiente } from '@/api/colaTrabajo';
+import type { CuerpoCertificado, TrabajoPendiente } from '@/api/colaTrabajo';
 import type { Ensayos, GuardarEnsayos, LecturaExcentricidad, LecturaPesaje } from '@/api/ensayos';
 import type { CabeceraInforme, Falla, GuardarCabecera, LecturaGeneral, LecturaPrueba, PruebasGenerales } from '@/api/informe';
 import type { EtapaTrabajo, NuevasVariables, TrabajoEquipo } from '@/api/trabajo';
@@ -39,6 +39,7 @@ export function trabajoConPendientes(t: TrabajoEquipo, pendientes: readonly Trab
   const pv = pendienteDe(pendientes, 'variables');
   const pe = pendienteDe(pendientes, 'ensayos');
   const pc = pendienteDe(pendientes, 'cabecera');
+  const pcert = pendienteDe(pendientes, 'certificado');
   const v = pv ? (pv.cuerpo as NuevasVariables) : null;
   const g = pe ? (pe.cuerpo as GuardarEnsayos) : null;
 
@@ -56,6 +57,10 @@ export function trabajoConPendientes(t: TrabajoEquipo, pendientes: readonly Trab
         };
       }
       if (v && e.estado === 'bloqueado') return { ...e, estado: 'pendiente', detalle: 'Pesaje y excentricidad' };
+    }
+    // El correlativo asignado por Metrología ya se guardó en el teléfono como certificado del equipo
+    if (e.codigo === 'correlativo' && pcert) {
+      return { ...e, estado: 'conforme', enTelefono: true, detalle: `Certificado ${(pcert.cuerpo as CuerpoCertificado).numeroCertificado}` };
     }
     if (e.codigo === 'cabecera' && pc) {
       // Con la cabecera completa (las 6 partes; el pre-informe en PDF es opcional y no cuenta) la etapa queda conforme igual que en el servidor

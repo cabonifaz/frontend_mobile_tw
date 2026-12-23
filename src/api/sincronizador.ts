@@ -5,7 +5,7 @@ import { firmasPendientes, sincronizarFirmas, suscribirColaFirmas } from './cola
 import { gastosPendientes, sincronizarGastos, suscribirColaGastos } from './colaGastos';
 import { pendientesJornada, sincronizarJornada, suscribirColaJornada } from './colaJornada';
 import { pendientesLlegadas, sincronizarLlegadas, suscribirColaLlegadas } from './colaLlegadas';
-import { pendientesTrabajo, sincronizarTrabajo, suscribirColaTrabajo } from './colaTrabajo';
+import { pendientesCierres, pendientesTrabajo, sincronizarCierres, sincronizarTrabajo, suscribirColaTrabajo } from './colaTrabajo';
 import { pendientesDeEnviar, sincronizarGuardados, suscribirGuardados } from './guardadosAsistente';
 
 /**
@@ -19,6 +19,7 @@ import { pendientesDeEnviar, sincronizarGuardados, suscribirGuardados } from './
  *   4. Demoras
  *   5. Trabajo del equipo (variables ambientales → ensayos → cabecera del informe)
  *   6. Fotos y videos (la IA los valida al llegar al servidor; solo se aceptan con el equipo en ejecución)
+ *   6b. Cierres provisionales de equipo (generan el informe; si salen bien se avisa «ya puedes cerrar el servicio conformemente»)
  *   7. Firmas de responsables y de la constancia (los informes ya deben estar generados en el servidor)
  *   8. Salida de planta y lo que sigue (después de las firmas, para que el aviso de «firma pendiente» a Jefatura sea cierto)
  *   9. Gastos de viáticos
@@ -31,6 +32,8 @@ export interface ResumenEnvioTotal {
   enviadas: number;
   /** Mensajes para el técnico: registros que el servidor rechazó o se descartaron. */
   avisos: string[];
+  /** Buenas noticias: p. ej. «Ya puedes cerrar el servicio OS-… conformemente». */
+  listos: string[];
   /** Registros que siguen guardados en el teléfono. */
   pendientes: number;
   sinConexion: boolean;
@@ -39,6 +42,7 @@ export interface ResumenEnvioTotal {
 interface ResumenParcial {
   enviadas: number;
   avisos: string[];
+  listos?: string[];
   sinConexion: boolean;
 }
 
@@ -58,6 +62,8 @@ const PASOS: Paso[] = [
   { nombre: 'demoras', cuantos: async (u) => (await pendientesDe(u)).length, enviar: sincronizarPendientes },
   { nombre: 'trabajo', cuantos: pendientesTrabajo, enviar: sincronizarTrabajo },
   { nombre: 'evidencias', cuantos: async (u) => (await capturasPendientes(u)).length, enviar: sincronizarEvidencias },
+  // El cierre provisional de un equipo genera su informe: va después de las fotos (evidencias validadas) y antes de las firmas
+  { nombre: 'cierres', cuantos: pendientesCierres, enviar: sincronizarCierres },
   { nombre: 'firmas', cuantos: firmasPendientes, enviar: sincronizarFirmas },
   // La salida de planta va DESPUÉS de las firmas: el servidor avisa a Jefatura solo si la firma del cliente sigue pendiente
   { nombre: 'salida', cuantos: async (u) => (await pendientesJornada(u)).length, enviar: (token, u) => sincronizarJornada(token, u, 'salida'), enTotal: false },
@@ -108,12 +114,14 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEnvioT
   let enviadas = 0;
   let sinConexion = false;
   const avisos: string[] = [];
+  const listos: string[] = [];
   for (const paso of PASOS) {
     try {
       if ((await paso.cuantos(idUsuario)) === 0) continue;
       const r = await paso.enviar(token, idUsuario);
       enviadas += r.enviadas;
       avisos.push(...r.avisos);
+      listos.push(...(r.listos ?? []));
       if (r.sinConexion) {
         sinConexion = true;
         break;
@@ -122,5 +130,5 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEnvioT
       // este paso falló por otra causa: se reintenta en el siguiente ciclo y no frena a los demás
     }
   }
-  return { enviadas, avisos, pendientes: await contarPendientes(idUsuario), sinConexion };
+  return { enviadas, avisos, listos, pendientes: await contarPendientes(idUsuario), sinConexion };
 }

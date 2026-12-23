@@ -6,6 +6,7 @@ import { sistemaArchivos } from './archivosLocales';
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
 import { guardarCertificado } from './correlativos';
+import { generarInforme } from './informe';
 import { guardarEnsayos, type Ensayos, type GuardarEnsayos } from './ensayos';
 import { guardarCabeceraInforme, type CabeceraInforme, type GuardarCabecera } from './informe';
 import type { Ubicacion } from './ruta';
@@ -26,16 +27,31 @@ import { guardarVariablesAmbientales, type NuevasVariables, type TrabajoEquipo }
  *    solo se envía con el token del MISMO técnico. Si la app instalada no trae el módulo de archivos NO se guarda nada: se mantiene el aviso «exige conexión».
  *  - El CERTIFICADO (el correlativo que Metrología asignó con anticipación) también queda en el teléfono sin señal y se envía al final (después de los ensayos, que el
  *    servidor exige finalizados). El correlativo se solicita con señal (en ruta, «correlativo anticipado»); ya descargado, se usa sin señal.
- *  - Fuera de alcance sin señal: finalizar el equipo (Hard Stop), subir fotos de una falla, llamar al encargado y la constancia.
+ *  - CIERRE PROVISIONAL del equipo (finalizar el trabajo sin señal): el técnico lo pide cuando, con lo que hay en el teléfono, las etapas están completas; queda guardado con
+ *    su hora y el servicio SIGUE a la vista. Se envía en su propio paso, DESPUÉS de las fotos (el informe exige las evidencias validadas): el servidor vuelve a validar el Hard
+ *    Stop, asigna el N° de informe y, si todo está bien, la app le avisa al técnico «ya puedes cerrar el servicio conformemente» (firma de informes y constancia, que
+ *    necesitan el informe generado). Si el servidor lo rechaza (falta algo) se avisa qué falta.
+ *  - Fuera de alcance sin señal: subir fotos de una falla, llamar al encargado y generar la constancia (cerrar el servicio).
  */
 
-export type TipoTrabajo = 'variables' | 'ensayos' | 'cabecera' | 'certificado';
-const ORDEN_TIPO: Record<TipoTrabajo, number> = { variables: 0, ensayos: 1, cabecera: 2, certificado: 3 };
-const NOMBRE_TIPO: Record<TipoTrabajo, string> = { variables: 'las variables ambientales', ensayos: 'los ensayos', cabecera: 'la cabecera del informe', certificado: 'el correlativo del certificado' };
+export type TipoTrabajo = 'variables' | 'ensayos' | 'cabecera' | 'certificado' | 'cierre';
+const ORDEN_TIPO: Record<TipoTrabajo, number> = { variables: 0, ensayos: 1, cabecera: 2, certificado: 3, cierre: 4 };
+const NOMBRE_TIPO: Record<TipoTrabajo, string> = {
+  variables: 'las variables ambientales',
+  ensayos: 'los ensayos',
+  cabecera: 'la cabecera del informe',
+  certificado: 'el correlativo del certificado',
+  cierre: 'el cierre del equipo',
+};
 
 /** El certificado guardado en el teléfono: el correlativo asignado por Metrología. */
 export interface CuerpoCertificado {
   numeroCertificado: string;
+}
+
+/** El cierre provisional del equipo (finalizar el trabajo sin señal). */
+export interface CuerpoCierre {
+  cierreProvisional: true;
 }
 /** Tamaño máximo de un pendiente (el servidor limita la cabecera a 64 KB). */
 const MAX_BYTES = 60 * 1024;
@@ -50,7 +66,7 @@ export interface TrabajoPendiente {
   equipo: string;
   tipo: TipoTrabajo;
   /** Lo mismo que se enviaría con conexión: NuevasVariables · GuardarEnsayos · GuardarCabecera (parcial) · CuerpoCertificado. */
-  cuerpo: NuevasVariables | GuardarEnsayos | GuardarCabecera | CuerpoCertificado;
+  cuerpo: NuevasVariables | GuardarEnsayos | GuardarCabecera | CuerpoCertificado | CuerpoCierre;
   /** ISO 8601, UTC: la hora en que el técnico guardó. */
   capturadoEn: string;
   /** Última posición conocida de la app (informativa: estos envíos no la guardan en el servidor). */
@@ -64,6 +80,8 @@ export interface ResumenTrabajo {
   avisos: string[];
   pendientes: number;
   sinConexion: boolean;
+  /** Buenas noticias para el técnico: p. ej. «Ya puedes cerrar el servicio OS-… conformemente» tras enviarse el cierre provisional de sus equipos. */
+  listos: string[];
 }
 
 // ── Almacén: un archivo JSON por técnico ────────────────────────────────────────────────────────────
@@ -149,7 +167,12 @@ const mismo = (a: Pick<TrabajoPendiente, 'tipo' | 'idOs' | 'idOsEquipo'>, b: Pic
 
 /** Cuántos documentos de trabajo tiene el técnico guardados sin enviar. */
 export async function pendientesTrabajo(idUsuario: number): Promise<number> {
-  return (await cargar(idUsuario)).length;
+  return (await cargar(idUsuario)).filter((p) => p.tipo !== 'cierre').length;
+}
+
+/** Cuántos cierres provisionales de equipo hay guardados sin enviar. */
+export async function pendientesCierres(idUsuario: number): Promise<number> {
+  return (await cargar(idUsuario)).filter((p) => p.tipo === 'cierre').length;
 }
 
 /** Lo guardado sin enviar de un equipo (para mostrarlo encima de lo descargado). */
@@ -282,6 +305,16 @@ export async function guardarCertificadoOEncolar(
   }
 }
 
+/** Cierre provisional del equipo: se guarda en el teléfono con la hora en que el técnico lo pidió y se envía solo (después de las fotos) cuando vuelva la señal. */
+export async function cerrarEquipoProvisional(d: DatosEquipoTrabajo & { idOs: number; idOsEquipo: number }): Promise<ResultadoGuardado<null>> {
+  await encolar({ ...d, tipo: 'cierre', cuerpo: { cierreProvisional: true }, capturadoEn: new Date().toISOString() });
+  return {
+    estado: 'en_telefono',
+    mensaje: 'Cierre provisional guardado en el teléfono. Cuando vea señal se enviará el informe a la intranet y te avisaremos para que cierres el servicio.',
+    datos: null,
+  };
+}
+
 /** El correlativo del certificado guardado en el teléfono de un equipo, o null. */
 export async function certificadoPendienteDeEquipo(idUsuario: number, idOs: number, idOsEquipo: number): Promise<string | null> {
   const p = (await pendientesDeEquipoTrabajo(idUsuario, idOs, idOsEquipo)).find((x) => x.tipo === 'certificado');
@@ -301,14 +334,26 @@ async function hayConexion(token: string): Promise<boolean> {
 
 let enCurso: Promise<ResumenTrabajo> | null = null;
 
+let enCursoCierres: Promise<ResumenTrabajo> | null = null;
+
 /** Envía el trabajo guardado del técnico (variables → ensayos → cabecera → certificado). No se pisa a sí misma. */
 export function sincronizarTrabajo(token: string, idUsuario: number): Promise<ResumenTrabajo> {
   if (!enCurso) {
-    enCurso = ejecutar(token, idUsuario).finally(() => {
+    enCurso = ejecutar(token, idUsuario, false).finally(() => {
       enCurso = null;
     });
   }
   return enCurso;
+}
+
+/** Envía los cierres provisionales de equipo (genera el informe). Va DESPUÉS de las fotos: el informe exige las evidencias validadas. */
+export function sincronizarCierres(token: string, idUsuario: number): Promise<ResumenTrabajo> {
+  if (!enCursoCierres) {
+    enCursoCierres = ejecutar(token, idUsuario, true).finally(() => {
+      enCursoCierres = null;
+    });
+  }
+  return enCursoCierres;
 }
 
 async function enviar(token: string, p: TrabajoPendiente): Promise<void> {
@@ -325,12 +370,17 @@ async function enviar(token: string, p: TrabajoPendiente): Promise<void> {
     case 'certificado':
       await guardarCertificado(token, p.idOs, p.idOsEquipo, (p.cuerpo as CuerpoCertificado).numeroCertificado);
       return;
+    case 'cierre':
+      await generarInforme(token, p.idOs, p.idOsEquipo, { capturadoEn: p.capturadoEn, intentos: p.intentos });
+      return;
   }
 }
 
-async function ejecutar(token: string, idUsuario: number): Promise<ResumenTrabajo> {
-  const resumen: ResumenTrabajo = { enviadas: 0, avisos: [], pendientes: 0, sinConexion: false };
-  const lista = await listarPendientesTrabajo(idUsuario);
+async function ejecutar(token: string, idUsuario: number, cierres: boolean): Promise<ResumenTrabajo> {
+  const resumen: ResumenTrabajo = { enviadas: 0, avisos: [], pendientes: 0, sinConexion: false, listos: [] };
+  const lista = (await listarPendientesTrabajo(idUsuario)).filter((p) => (p.tipo === 'cierre') === cierres);
+  /** OS → equipos cuyo cierre provisional ya se envió bien. */
+  const cerrados = new Map<string, string[]>();
   if (entorno.usarMock) return { ...resumen, pendientes: lista.length };
   // Si las variables de un equipo se descartan, lo que depende de ellas (ensayos) se intenta igual: el servidor dice si falta algo.
   for (const p of lista) {
@@ -340,6 +390,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenTrabaj
       await quitar(p);
       totalEnviadas++;
       resumen.enviadas++;
+      if (p.tipo === 'cierre') cerrados.set(p.numeroOs, [...(cerrados.get(p.numeroOs) ?? []), p.equipo]);
     } catch (e) {
       const destino = e instanceof ErrorApi ? clasificarFallo(e.estadoHttp, e.idTipoMensaje) : 'reintentar';
       if (destino === 'sesion') break;
@@ -362,6 +413,11 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenTrabaj
         await persistir(idUsuario);
       }
     }
+  }
+  for (const [numeroOs, equipos] of cerrados) {
+    resumen.listos.push(
+      `Ya hay señal: ${equipos.length === 1 ? `el informe de ${equipos[0]}` : `los informes de ${equipos.join(', ')}`} se ${equipos.length === 1 ? 'envió' : 'enviaron'} a la intranet. Ya puedes cerrar el servicio ${numeroOs} conformemente: revisa la firma de informes y genera la constancia.`,
+    );
   }
   resumen.pendientes = (await cargar(idUsuario)).length;
   avisarCambio();

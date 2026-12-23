@@ -315,9 +315,9 @@ export async function validarCierre(token: string, idOs: number, idOsEquipo: num
   return (await solicitar<CierreEquipo>(`${base(idOs, idOsEquipo)}/cierre`, { token, timeoutMs: 90_000 })).datos!;
 }
 
-export async function generarInforme(token: string, idOs: number, idOsEquipo: number): Promise<InformeGenerado> {
+export async function generarInforme(token: string, idOs: number, idOsEquipo: number, diferido?: EnvioDiferido): Promise<InformeGenerado> {
   if (entorno.usarMock) return mockInforme.generar();
-  return (await solicitar<InformeGenerado>(`${base(idOs, idOsEquipo)}/informe`, { token, metodo: 'POST' })).datos!;
+  return (await solicitar<InformeGenerado>(`${base(idOs, idOsEquipo)}/informe`, { token, metodo: 'POST', diferido })).datos!;
 }
 
 // ── Modo demo (EXPO_PUBLIC_USE_MOCK=true): los datos de las maquetas viven en memoria mientras la app está abierta ──

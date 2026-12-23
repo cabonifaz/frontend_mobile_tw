@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { capturasPendientes } from '@/api/colaEvidencias';
+import { cerrarEquipoProvisional } from '@/api/colaTrabajo';
 import { ErrorApi } from '@/api/cliente';
 import { precargarEquipo } from '@/api/descargaDelDia';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
@@ -35,7 +37,8 @@ import { textoRegistros, trabajoConPendientes } from '@/utilidades/trabajoPendie
  *    finalizar el trabajo en el equipo" (pendientes por etapa; "Revisar pendientes" marca en rojo las etapas y ofrece "Ir al primer pendiente"); con todo conforme,
  *    "Validación completa" y "Generar informe técnico", que completa el equipo y sigue a Firma de informes (HU-17).
  *  - HU-18 · Sin conexión: las etapas con datos guardados en el teléfono (variables, ensayos, cabecera) muestran «en el teléfono» y su estado calculado aquí; mientras haya algo sin
- *    enviar (o no haya señal) NO se puede finalizar el equipo: el Hard Stop solo lo valida el servidor y no se duplica en el teléfono.
+ *    enviar con señal NO se puede finalizar el equipo: el Hard Stop lo valida el servidor. SIN señal se permite un CIERRE PROVISIONAL (con las etapas completas en el teléfono):
+ *    queda guardado, el servicio sigue a la vista y, al volver la señal, se envía el informe y se avisa al técnico que ya puede cerrar el servicio conformemente.
  */
 export default function PantallaTrabajoEquipo() {
   const { sesion } = useSesion();
@@ -60,6 +63,9 @@ export default function PantallaTrabajoEquipo() {
 
   // HU-18: lo guardado en el teléfono sin enviar; al terminar un envío (`enviadas`) se vuelve a leer del servidor
   const { pendientes, enviadas } = useTrabajoPendiente(usuario?.idUsuario ?? 0, idOs, idOsEquipo);
+  // Cierre provisional (sin señal): el informe se genera al volver la conexión; el servicio sigue a la vista
+  const cierreProvisional = pendientes.some((p) => p.tipo === 'cierre');
+  const pendientesDeTrabajo = pendientes.filter((p) => p.tipo !== 'cierre');
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (token) => {
     if (!valido) throw new ErrorApi('Servicio o equipo no válido.', 400, 1);
@@ -133,11 +139,15 @@ export default function PantallaTrabajoEquipo() {
   /** HU-16: el servidor valida las 5 etapas y la app muestra el modal que corresponda. */
   async function abrirCierre() {
     setMensaje(null);
-    // HU-18: el Hard Stop lo valida el servidor con TODO lo registrado; con trabajo sin enviar o sin señal no se puede finalizar
-    if (pendientes.length > 0) {
-      return setMensaje({ tipo: 'info', texto: `Hay ${textoRegistros(pendientes.length)} guardados en el teléfono; finaliza el equipo cuando se hayan enviado (se envían solos al volver la señal).` });
+    if (cierreProvisional) {
+      return setMensaje({ tipo: 'info', texto: 'El cierre provisional de este equipo ya está guardado en el teléfono: cuando vea señal se enviará el informe a la intranet y te avisaremos para cerrar el servicio.' });
     }
-    if (datos?.sinConexion) return setMensaje({ tipo: 'info', texto: 'Sin conexión: finalizar el equipo lo valida el servidor. Inténtalo cuando vuelva la señal.' });
+    // Sin señal: cierre PROVISIONAL (el servidor valida el Hard Stop y genera el informe al volver la conexión)
+    if (datos?.sinConexion) return void ofrecerCierreProvisional();
+    // HU-18: el Hard Stop lo valida el servidor con TODO lo registrado; con señal y trabajo sin enviar se espera a que se envíe
+    if (pendientesDeTrabajo.length > 0) {
+      return setMensaje({ tipo: 'info', texto: `Hay ${textoRegistros(pendientesDeTrabajo.length)} guardados en el teléfono; finaliza el equipo cuando se hayan enviado (se envían solos al volver la señal).` });
+    }
     setErrorCierre(null);
     setCierre(null);
     setCierreAbierto(true);
@@ -146,9 +156,35 @@ export default function PantallaTrabajoEquipo() {
     } catch (e) {
       if (e instanceof ErrorApi && e.estadoHttp === 0) {
         setCierreAbierto(false);
-        return setMensaje({ tipo: 'info', texto: 'Sin conexión: finalizar el equipo lo valida el servidor. Inténtalo cuando vuelva la señal.' });
+        return void ofrecerCierreProvisional();
       }
       setErrorCierre(e instanceof Error ? e.message : 'No se pudo validar el cierre del equipo.');
+    }
+  }
+
+  /** Sin señal: con las etapas completas en el teléfono se ofrece el cierre provisional (las fotos pueden estar en cola: el servidor las valida al llegar). */
+  async function ofrecerCierreProvisional() {
+    const enCola = await capturasPendientes(idUsuario, idOs, idOsEquipo).then((l) => l.length, () => 0);
+    const faltan = etapasPorResolver(t?.etapas ?? []).filter((e) => !(e.codigo === 'fotos' && enCola > 0));
+    if (!t || faltan.length > 0) {
+      return setMensaje({ tipo: 'error', texto: `Sin señal no se puede cerrar el equipo ni de forma provisional: falta completar ${faltan.map((e) => e.nombre).join(', ') || 'el trabajo del equipo'}.` });
+    }
+    Alert.alert(
+      'Cierre provisional',
+      'No hay señal. Con lo guardado en el teléfono el trabajo está completo. Cuando vea señal se enviará el informe a la intranet y el servidor revisará que todo esté conforme. El servicio seguirá a la vista y te avisaremos para que lo cierres conformemente.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Cerrar provisionalmente', onPress: () => void confirmarProvisional() },
+      ],
+    );
+  }
+
+  async function confirmarProvisional() {
+    try {
+      const r = await cerrarEquipoProvisional({ idUsuario, numeroOs: c?.numeroOs ?? '', equipo: tituloProgreso || 'el equipo', idOs, idOsEquipo });
+      setMensaje({ tipo: 'info', texto: r.mensaje });
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo guardar el cierre provisional.' });
     }
   }
 
@@ -223,9 +259,14 @@ export default function PantallaTrabajoEquipo() {
                 <Aviso mensaje={`Sin conexión: se muestra lo último guardado (${horaRespaldo(datos.guardadoEn)}). Lo que registres se guarda en el teléfono.`} />
               </View>
             )}
-            {pendientes.length > 0 && (
+            {pendientesDeTrabajo.length > 0 && (
               <View style={{ marginBottom: 10 }} testID="aviso-trabajo-en-telefono">
-                <Aviso mensaje={`${textoRegistros(pendientes.length)} guardados en el teléfono · por enviar. Se envían solos cuando vuelva la señal.`} />
+                <Aviso mensaje={`${textoRegistros(pendientesDeTrabajo.length)} guardados en el teléfono · por enviar. Se envían solos cuando vuelva la señal.`} />
+              </View>
+            )}
+            {cierreProvisional && (
+              <View style={{ marginBottom: 10 }} testID="cierre-provisional">
+                <Aviso mensaje="Cierre provisional guardado en el teléfono. El servicio sigue a la vista: cuando vea señal se enviará el informe a la intranet y te avisaremos para que cierres el servicio conformemente." />
               </View>
             )}
 
@@ -331,14 +372,14 @@ export default function PantallaTrabajoEquipo() {
               )}
               <Pressable
                 onPress={() => void abrirCierre()}
-                style={[estilos.finalizar, estilos.finalizarActivo, revisando && porResolver.length > 0 && { marginTop: 10 }]}
+                style={[estilos.finalizar, cierreProvisional ? estilos.finalizarBloqueado : estilos.finalizarActivo, revisando && porResolver.length > 0 && { marginTop: 10 }]}
                 accessibilityRole="button"
                 testID="finalizar-trabajo"
               >
-                <Ionicons name="checkmark-done" size={22} color={colores.blanco} />
-                <Text style={estilos.finalizarTexto}>Finalizar trabajo en equipo</Text>
+                <Ionicons name={cierreProvisional ? 'time-outline' : 'checkmark-done'} size={22} color={colores.blanco} />
+                <Text style={estilos.finalizarTexto}>{cierreProvisional ? 'Cierre provisional guardado' : datos?.sinConexion ? 'Cierre provisional (sin señal)' : 'Finalizar trabajo en equipo'}</Text>
               </Pressable>
-              <Text style={estilos.ayuda}>Si falta algo o no está conforme, el sistema no deja cerrar (Hard Stop). El cierre se valida con señal y con todo lo guardado ya enviado.</Text>
+              <Text style={estilos.ayuda}>Si falta algo o no está conforme, el sistema no deja cerrar (Hard Stop). Con señal el cierre se valida al instante; sin señal queda como cierre provisional y el servidor lo confirma al volver la conexión.</Text>
             </View>
           </>
         )}

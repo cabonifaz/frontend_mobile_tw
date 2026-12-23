@@ -239,11 +239,18 @@ export function MonitorCampo() {
       if (vigente && nuevos.length > 0) Alert.alert('Registros guardados', nuevos.join('\n\n'));
     }
 
+    function avisarListos(listos: string[]) {
+      const nuevos = listos.filter((a) => !mostrados.has(a));
+      nuevos.forEach((a) => mostrados.add(a));
+      if (vigente && nuevos.length > 0) Alert.alert('Ya puedes cerrar el servicio', nuevos.join('\n\n'));
+    }
+
     async function enviar() {
       if (!token || AppState.currentState !== 'active') return;
       try {
         const r = await sincronizarTodo(token, idUsuario);
         avisar(r.avisos);
+        avisarListos(r.listos);
         // Si la señal volvió hace poco, el aviso «Conexión recuperada» dice cuántos registros salieron
         if (r.enviadas > 0) anotarEnviadosTrasRecuperar(r.enviadas);
       } catch {
