@@ -34,7 +34,7 @@ import {
 
 /**
  * HU-34 — Correlativos de Metrología (Jefe de Metrología): las solicitudes de los técnicos. KPIs (Pendientes · Asignados hoy · Reservados), los tickets pendientes
- * desplegables (técnico, orden, equipo, tipo de certificado, patrón y resultado) con el SIGUIENTE CORRELATIVO SUGERIDO (editable) y "Asignar correlativo", que avisa al
+ * desplegables (técnico, orden, equipo, tipo de certificado, patrón y resultado) con el CORRELATIVO que el jefe escribe a mano (sin sugerencia) y "Asignar correlativo", que avisa al
  * técnico; y la RESERVA PARA TRABAJO SIN CONEXIÓN de cada técnico de Metrología (la reserva diaria se genera al abrir la pantalla). La secuencia CC-####-AAAA es única y la
  * resuelve el back. Se actualiza sola cada ~30 s; asignar exige conexión. Solo el área de Metrología.
  */
@@ -82,6 +82,8 @@ export default function PantallaCorrelativos() {
 
   async function asignar(t: TicketJefatura) {
     const escrito = editando === t.idTicket ? valor : '';
+    // El correlativo lo escribe a mano el jefe: la app no sugiere ni genera ninguno
+    if (!normalizarCorrelativo(escrito)) return setMensaje('Escribe el correlativo.');
     if (!correlativoValido(escrito)) return setMensaje(`El correlativo puede tener hasta ${MAX_CORRELATIVO} caracteres.`);
     setAsignando(t.idTicket);
     setMensaje(null);
@@ -217,34 +219,22 @@ export default function PantallaCorrelativos() {
 
                         <View style={estilos.sugerido}>
                           <View style={{ flex: 1 }}>
-                            <Text style={estilos.sugeridoEtiqueta}>SIGUIENTE CORRELATIVO SUGERIDO</Text>
-                            {editando === t.idTicket ? (
-                              <TextInput
-                                value={valor}
-                                onChangeText={(x) => setValor(x.toUpperCase().slice(0, MAX_CORRELATIVO))}
-                                placeholder={k.siguienteSugerido ?? EJEMPLO_CORRELATIVO}
-                                placeholderTextColor={colores.placeholder}
-                                autoCapitalize="characters"
-                                autoCorrect={false}
-                                style={estilos.sugeridoInput}
-                                testID="correlativo-editable"
-                              />
-                            ) : (
-                              <Text style={estilos.sugeridoValor}>{k.siguienteSugerido ?? '—'}</Text>
-                            )}
+                            <Text style={estilos.sugeridoEtiqueta}>CORRELATIVO</Text>
+                            <TextInput
+                              value={editando === t.idTicket ? valor : ''}
+                              onChangeText={(x) => {
+                                setEditando(t.idTicket);
+                                setValor(x.toUpperCase().slice(0, MAX_CORRELATIVO));
+                              }}
+                              placeholder={EJEMPLO_CORRELATIVO}
+                              placeholderTextColor={colores.placeholder}
+                              autoCapitalize="characters"
+                              autoCorrect={false}
+                              maxLength={MAX_CORRELATIVO}
+                              style={estilos.sugeridoInput}
+                              testID="correlativo-editable"
+                            />
                           </View>
-                          <Pressable
-                            onPress={() => {
-                              setEditando((e) => (e === t.idTicket ? null : t.idTicket));
-                              setValor(k.siguienteSugerido ?? '');
-                            }}
-                            hitSlop={10}
-                            accessibilityRole="button"
-                            accessibilityLabel="Editar el correlativo"
-                            testID="editar-correlativo"
-                          >
-                            <Ionicons name={editando === t.idTicket ? 'close-circle-outline' : 'create-outline'} size={26} color={colores.primario} />
-                          </Pressable>
                         </View>
 
                         <Boton titulo="Asignar correlativo" onPress={() => void asignar(t)} cargando={asignando === t.idTicket} deshabilitado={asignando !== null} />

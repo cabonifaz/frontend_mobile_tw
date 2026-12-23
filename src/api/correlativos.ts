@@ -298,7 +298,7 @@ export async function generarReservaJefatura(token: string): Promise<ReservaGene
   return (await solicitar<ReservaGenerada>(`${base}/jefatura/reserva`, { token, metodo: 'POST' })).datos ?? { generados: 0, tecnicos: 0 };
 }
 
-/** Asigna el correlativo al ticket: vacío = el siguiente sugerido; si no, el escrito (formato libre, hasta 20 caracteres). */
+/** Asigna el correlativo que el jefe escribió a mano (obligatorio, formato libre, hasta 20 caracteres): el sistema no sugiere ninguno. */
 export async function asignarCorrelativo(token: string, idTicket: number, correlativo: string): Promise<{ mensaje: string; datos: Asignacion | null }> {
   if (entorno.usarMock) return mock.asignar(idTicket, correlativo);
   const r = await solicitar<Asignacion>(`${base}/jefatura/tickets/${enc(idTicket)}/asignar`, {
@@ -536,7 +536,8 @@ const mock = {
     const t = demo.tickets.find((x) => x.id === idTicket);
     if (!t) throw new ErrorApi('Ticket no encontrado.', 400, 1);
     if (t.estado !== 'solicitado') throw new ErrorApi(`${t.numero} ya tiene el correlativo ${t.correlativo ?? ''}.`, 400, 1);
-    const cod = correlativo.trim() ? correlativo.trim().toUpperCase() : codigo(demo.siguiente);
+    const cod = correlativo.trim().toUpperCase();
+    if (!cod) throw new ErrorApi('Escribe el correlativo.', 400, 1);
     if (cod.length > 20) throw new ErrorApi('El correlativo puede tener hasta 20 caracteres.', 400, 1);
     t.estado = 'asignado';
     t.correlativo = cod;

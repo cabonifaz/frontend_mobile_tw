@@ -101,12 +101,12 @@ export function toastAsignado(tecnico: string | null | undefined): { titulo: str
   return { titulo: 'Correlativo asignado', detalle: `${tecnico?.trim() || 'El técnico'} ya puede usarlo en su certificado` };
 }
 
-/** El correlativo escrito por el jefe: mayúsculas y sin espacios; "" = el sugerido. */
+/** El correlativo escrito por el jefe: mayúsculas y sin espacios en los bordes. */
 export function normalizarCorrelativo(texto: string): string {
   return texto.trim().toUpperCase();
 }
 
-/** Formato libre: solo se limita el largo. Vacío cuenta como válido (se usa el sugerido). */
+/** Formato libre: solo se limita el largo (vacío se rechaza aparte: el correlativo es obligatorio y se escribe a mano). */
 export function correlativoValido(texto: string): boolean {
   return normalizarCorrelativo(texto).length <= MAX_CORRELATIVO;
 }
