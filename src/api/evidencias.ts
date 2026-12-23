@@ -188,6 +188,8 @@ export async function capturarEvidencia(token: string, idOs: number, idOsEquipo:
   if (c.duracionSeg !== undefined) form.append('duracionSeg', c.duracionSeg.toFixed(1));
   if (c.qrTexto) form.append('qrTexto', c.qrTexto);
   if (c.comentario) form.append('comentario', c.comentario);
+  // Toma guardada sin señal: si la IA la rechaza al enviarla, el servidor la acepta sola como forzada (sin scorecard) y avisa a Jefatura con la descripción de la IA
+  if (diferido) form.append('aceptarSiRechaza', 'true');
   if (c.archivoUri) {
     const video = esCodigoVideo(c.codigo);
     await agregarArchivo(form, 'archivo', c.archivoUri, `${c.codigo}.${video ? 'mp4' : 'jpg'}`, video ? 'video/mp4' : 'image/jpeg');

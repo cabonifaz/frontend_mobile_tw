@@ -1,8 +1,10 @@
 import type { CuerpoCertificado, TrabajoPendiente } from '@/api/colaTrabajo';
 import type { Ensayos, GuardarEnsayos, LecturaExcentricidad, LecturaPesaje } from '@/api/ensayos';
 import type { CabeceraInforme, Falla, GuardarCabecera, LecturaGeneral, LecturaPrueba, PruebasGenerales } from '@/api/informe';
+import type { Evidencias } from '@/api/evidencias';
 import type { EtapaTrabajo, NuevasVariables, TrabajoEquipo } from '@/api/trabajo';
 import { evaluar } from '@/utilidades/ensayos';
+import { evidenciasSinCubrir } from '@/utilidades/evidencias';
 import { pendientesPreInforme } from '@/utilidades/informe';
 import { pesoEnKg } from '@/utilidades/pesos';
 import { etapaResuelta, textoNumero } from '@/utilidades/trabajo';
@@ -143,6 +145,20 @@ function pruebasGeneralesDe(g: GuardarEnsayos, clase: string | null, e: number |
   }));
   const hayCritico = pesaje.some((l) => l.critico) || excentricidad.some((c) => c.lecturas.some((l) => l.critico));
   return { finalizado: g.finalizar, errorCritico: hayCritico ? (g.motivoErrorCritico ?? 'Error crítico en las lecturas') : null, pesaje, excentricidad };
+}
+
+/**
+ * Sin señal: la etapa «Registro fotográfico» queda conforme «en el teléfono» cuando cada evidencia del panel (lo último descargado) está completa o guardada en cola. La IA las
+ * valida al volver la señal; si rechaza alguna tomada sin señal, el servidor la acepta sola como forzada y avisa a Jefatura. Sin tomas en cola no cambia nada.
+ */
+export function trabajoConFotosEnCola(t: TrabajoEquipo, panel: Evidencias | null | undefined, enCola: ReadonlySet<string>): TrabajoEquipo {
+  if (!panel || enCola.size === 0) return t;
+  const fotos = t.etapas.find((e) => e.codigo === 'fotos');
+  if (!fotos || etapaResuelta(fotos.estado) || evidenciasSinCubrir(panel.evidencias, enCola).length > 0) return t;
+  const etapas: EtapaTrabajo[] = t.etapas.map((e) =>
+    e.codigo === 'fotos' ? { ...e, estado: 'conforme', enTelefono: true, detalle: 'Fotos guardadas en el teléfono · la IA las valida al enviarlas' } : e,
+  );
+  return { ...t, etapas, cabecera: { ...t.cabecera, etapasConformes: etapas.filter((e) => etapaResuelta(e.estado)).length } };
 }
 
 /** La cabecera del informe con las secciones guardadas en el teléfono (y los ensayos finalizados sin enviar). */

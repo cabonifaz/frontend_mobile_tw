@@ -370,6 +370,9 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenEviden
       await quitar(p.idLocal);
       resumen.enviadas++;
       if (p.codigo === 'informe' && r.estado !== 'rechazada') informes.set(p.idOsEquipo, p.idOs);
+      if (r.estado === 'forzada') {
+        resumen.avisos.push(`La IA rechazó la toma de ${que}${r.motivoRechazo ? ` (${r.motivoRechazo})` : ''}; se aceptó sola porque la tomaste sin señal y Jefatura fue avisada con una descripción de la foto.`);
+      }
       if (r.estado === 'rechazada') {
         resumen.avisos.push(`La IA rechazó la toma de ${que}: ${r.motivoRechazo ?? 'no se pudo validar'}. Repítela o acéptala con un motivo desde el Registro fotográfico.`);
       }

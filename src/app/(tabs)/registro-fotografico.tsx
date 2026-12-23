@@ -23,7 +23,7 @@ import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { fechaCorta, horaDe } from '@/utilidades/formato';
-import { ETIQUETA_EN_COLA, EVIDENCIA_ADICIONAL, VIDEO_ADICIONAL, estaCompleta, etiquetaEvidencia, siguientePagina, textoAdicionales, textoAvance, textoDuracion, textoEnCola, textoFaltan, textoForzadas, textoRetraso, tituloServicio, faltaInicial } from '@/utilidades/evidencias';
+import { ETIQUETA_EN_COLA, EVIDENCIA_ADICIONAL, VIDEO_ADICIONAL, estaCompleta, etiquetaEvidencia, siguientePagina, textoAdicionales, textoAvanceConCola, evidenciasSinCubrir, textoDuracion, textoEnCola, textoFaltan, textoForzadas, textoRetraso, tituloServicio, faltaInicial } from '@/utilidades/evidencias';
 
 /**
  * HU-11 — Registro fotográfico y validación IA (con HU-12 evidencia forzada y HU-13 microvideo de encendido).
@@ -112,6 +112,11 @@ export default function PantallaRegistroFotografico() {
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const actual = panel && datos && panel.cabecera.idOsEquipo === datos.evidencias.cabecera.idOsEquipo && !recargando ? panel : (datos?.evidencias ?? null);
+  // Sin señal basta con que cada evidencia esté completa o guardada en el teléfono para seguir: la IA las valida al volver la señal
+  const sinCubrir = actual ? evidenciasSinCubrir(actual.evidencias, enCola) : [];
+  const completoEnTelefono = !!actual && !actual.cabecera.puedeGuardar && sinCubrir.length === 0 && actual.cabecera.puedeRegistrar;
+  const puedeVolver = !!actual && (actual.cabecera.puedeGuardar || completoEnTelefono);
+  const porValidar = actual ? actual.evidencias.filter((e) => !estaCompleta(e) && enCola.has(e.codigo)).length : 0;
   const c = actual?.cabecera;
   const token = sesion?.token ?? '';
 
@@ -320,6 +325,13 @@ export default function PantallaRegistroFotografico() {
                   <Text style={{ fontWeight: '800' }}>Registro fotográfico completo.</Text> Todas las evidencias fueron validadas por la IA.
                 </Text>
               </View>
+            ) : completoEnTelefono ? (
+              <View style={[estilos.banner, estilos.bannerAzul]} testID="aviso-completo-en-telefono">
+                <Ionicons name="phone-portrait-outline" size={22} color={colores.titulo} />
+                <Text style={estilos.bannerTexto}>
+                  <Text style={{ fontWeight: '800' }}>Registro fotográfico completo en el teléfono.</Text> La IA validará las tomas cuando haya señal; si rechaza alguna, se aceptará sola y Jefatura quedará avisada con una descripción de la foto.
+                </Text>
+              </View>
             ) : (
               <View style={[estilos.banner, estilos.bannerAzul]}>
                 <Ionicons name="camera-outline" size={22} color={colores.titulo} />
@@ -369,7 +381,7 @@ export default function PantallaRegistroFotografico() {
 
             <View style={estilos.avanceFila}>
               <Text style={estilos.avanceK}>Evidencias</Text>
-              <Text style={[estilos.avanceV, c.puedeGuardar && { color: colores.verde }]}>{textoAvance(c)}</Text>
+              <Text style={[estilos.avanceV, c.puedeGuardar && { color: colores.verde }]}>{textoAvanceConCola(c, porValidar)}</Text>
             </View>
             <View style={estilos.barra}>
               <View style={[estilos.barraRelleno, { width: `${c.total ? Math.round((c.completas / c.total) * 100) : 0}%` }, c.puedeGuardar && { backgroundColor: colores.verde }]} />
@@ -414,16 +426,16 @@ export default function PantallaRegistroFotografico() {
 
             <Pressable
               onPress={() => router.back()}
-              disabled={!c.puedeGuardar}
-              style={[estilos.guardar, c.puedeGuardar ? estilos.guardarActivo : estilos.guardarBloqueado]}
+              disabled={!puedeVolver}
+              style={[estilos.guardar, puedeVolver ? estilos.guardarActivo : estilos.guardarBloqueado]}
               accessibilityRole="button"
-              accessibilityState={{ disabled: !c.puedeGuardar }}
+              accessibilityState={{ disabled: !puedeVolver }}
               testID="guardar-y-volver"
             >
-              <Ionicons name={c.puedeGuardar ? 'checkmark-done' : 'lock-closed-outline'} size={22} color={colores.blanco} />
-              <Text style={estilos.guardarTexto}>{c.puedeGuardar ? 'Guardar y volver a trabajo en el equipo' : 'Guardar y volver'}</Text>
+              <Ionicons name={puedeVolver ? 'checkmark-done' : 'lock-closed-outline'} size={22} color={colores.blanco} />
+              <Text style={estilos.guardarTexto}>{puedeVolver ? 'Guardar y volver a trabajo en el equipo' : 'Guardar y volver'}</Text>
             </Pressable>
-            {!c.puedeGuardar && <Text style={estilos.ayuda}>{textoFaltan(c)}</Text>}
+            {!puedeVolver && <Text style={estilos.ayuda}>{textoFaltan({ completas: c.total - sinCubrir.length, total: c.total })}</Text>}
           </>
         )}
       </ScrollView>

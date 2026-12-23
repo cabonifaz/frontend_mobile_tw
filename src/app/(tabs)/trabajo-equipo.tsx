@@ -3,11 +3,11 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { capturasPendientes } from '@/api/colaEvidencias';
 import { cerrarEquipoProvisional } from '@/api/colaTrabajo';
 import { ErrorApi } from '@/api/cliente';
 import { precargarEquipo } from '@/api/descargaDelDia';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
+import type { Evidencias } from '@/api/evidencias';
 import { generarInforme, validarCierre, type CabeceraInforme, type CierreEquipo } from '@/api/informe';
 import { guardarProgreso, marcarProgresoPorFirmar } from '@/api/progreso';
 import { visitaDe } from '@/api/visita';
@@ -19,13 +19,14 @@ import { CierreEquipoModal } from '@/componentes/CierreEquipoModal';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { HistorialEquipoModal } from '@/componentes/HistorialEquipoModal';
 import { useConsulta } from '@/hooks/useConsulta';
+import { useCapturasPendientes } from '@/hooks/useCapturasPendientes';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useTrabajoPendiente } from '@/hooks/useTrabajoPendiente';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { porcentaje } from '@/utilidades/progreso';
 import { avanceEtapas, etapaResuelta, etapasPorResolver, rutaDeEtapa, textoEstadoEtapa, textoPendientesPorResolver } from '@/utilidades/trabajo';
-import { textoRegistros, trabajoConPendientes } from '@/utilidades/trabajoPendiente';
+import { textoRegistros, trabajoConFotosEnCola, trabajoConPendientes } from '@/utilidades/trabajoPendiente';
 
 /**
  * HU-08 — Trabajo en el equipo.
@@ -75,7 +76,9 @@ export default function PantallaTrabajoEquipo() {
     ]);
     // Lo último descargado de la cabecera del informe: con él se sabe si lo guardado en el teléfono la deja completa (etapa «Conforme»)
     const cabeceraInforme = await leerRespaldo<CabeceraInforme>(usuario?.idUsuario ?? 0, `informe.${idOs}.${idOsEquipo}`).catch(() => null);
-    return { trabajo: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, cabeceraInforme };
+    // Lo último descargado del registro fotográfico: con él y las tomas en cola se sabe si las fotos quedan completas en el teléfono
+    const panelEvidencias = await leerRespaldo<Evidencias>(usuario?.idUsuario ?? 0, `evidencias.${idOs}.${idOsEquipo}`).catch(() => null);
+    return { trabajo: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, cabeceraInforme, panelEvidencias };
   }, `${params.id ?? ''}|${params.equipo ?? ''}|${enviadas}`);
 
   // Con señal, se deja en el teléfono lo que las demás etapas (fotos, ensayos, cabecera, correlativo) necesitarán si luego se pierde la señal
@@ -94,7 +97,12 @@ export default function PantallaTrabajoEquipo() {
   );
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
-  const t = useMemo(() => (datos?.trabajo ? trabajoConPendientes(datos.trabajo, pendientes, datos.cabeceraInforme) : undefined), [datos, pendientes]);
+  const capturasEnCola = useCapturasPendientes(usuario?.idUsuario, idOs, idOsEquipo);
+  const t = useMemo(() => {
+    if (!datos?.trabajo) return undefined;
+    const conTrabajo = trabajoConPendientes(datos.trabajo, pendientes, datos.cabeceraInforme);
+    return trabajoConFotosEnCola(conTrabajo, datos.panelEvidencias, new Set(capturasEnCola.map((c) => c.codigo as string)));
+  }, [datos, pendientes, capturasEnCola]);
   const c = t?.cabecera;
 
   // HU-21: el trabajo en curso queda en "Progreso Guardado" (paso donde se quedó y avance); al completarse el equipo sale de la lista
@@ -162,10 +170,9 @@ export default function PantallaTrabajoEquipo() {
     }
   }
 
-  /** Sin señal: con las etapas completas en el teléfono se ofrece el cierre provisional (las fotos pueden estar en cola: el servidor las valida al llegar). */
+  /** Sin señal: con las etapas completas en el teléfono se ofrece el cierre provisional (las fotos pueden estar en cola: la IA las valida al llegar y el servidor acepta solas las que rechace). */
   async function ofrecerCierreProvisional() {
-    const enCola = await capturasPendientes(idUsuario, idOs, idOsEquipo).then((l) => l.length, () => 0);
-    const faltan = etapasPorResolver(t?.etapas ?? []).filter((e) => !(e.codigo === 'fotos' && enCola > 0));
+    const faltan = etapasPorResolver(t?.etapas ?? []);
     if (!t || faltan.length > 0) {
       return setMensaje({ tipo: 'error', texto: `Sin señal no se puede cerrar el equipo ni de forma provisional: falta completar ${faltan.map((e) => e.nombre).join(', ') || 'el trabajo del equipo'}.` });
     }

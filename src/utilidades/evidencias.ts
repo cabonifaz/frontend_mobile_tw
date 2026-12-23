@@ -46,6 +46,20 @@ export function etiquetaEvidencia(e: Pick<Evidencia, 'estado' | 'codigo'>): Etiq
   }
 }
 
+/**
+ * Sin señal: las evidencias del panel que no están completas ni guardadas en el teléfono (en cola). Una toma en cola cuenta como cubierta: la IA la valida al volver la señal y,
+ * si la rechaza, el servidor la acepta sola como forzada y avisa a Jefatura. Vacío = el registro fotográfico está completo para seguir.
+ */
+export function evidenciasSinCubrir(evidencias: readonly Pick<Evidencia, 'codigo' | 'estado'>[], enCola: ReadonlySet<string>): string[] {
+  return evidencias.filter((e) => !estaCompleta(e) && !enCola.has(e.codigo)).map((e) => e.codigo);
+}
+
+/** "5 de 9 completas"; con tomas esperando a la IA: "0 de 9 completas · 9 por validar". */
+export function textoAvanceConCola(c: Pick<CabeceraEvidencias, 'completas' | 'total'>, porValidar: number): string {
+  return porValidar > 0 ? `${textoAvance(c)} · ${porValidar} por validar` : textoAvance(c);
+}
+
+
 /** "5 de 9 completas". */
 export function textoAvance(c: Pick<CabeceraEvidencias, 'completas' | 'total'>): string {
   return `${c.completas} de ${c.total} completas`;
