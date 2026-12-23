@@ -5,7 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
-import { firmarResponsable, obtenerEnlaceFirma, obtenerFirmas, type EnlaceFirma, type ResponsableFirma, type Trazos } from '@/api/firmas';
+import { firmarResponsableOEncolar } from '@/api/colaFirmas';
+import { obtenerEnlaceFirma, obtenerFirmasConRespaldo, type EnlaceFirma, type ResponsableFirma, type Trazos } from '@/api/firmas';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
@@ -49,9 +50,10 @@ export default function PantallaFirma() {
 
   const { datos, cargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('No hay responsables para firmar.', 400, 1);
-    const [firmas, cargos] = await Promise.all([obtenerFirmas(tk, idOs), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
+    const [firmas, cargos] = await Promise.all([obtenerFirmasConRespaldo(tk, usuario?.idUsuario ?? 0, idOs).then((x) => x.datos), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
     return { firmas, cargos };
   }, `${idOs}|${params.claves ?? ''}`);
+  const datosOs = { idUsuario: usuario?.idUsuario ?? 0, idOs, numeroOs: datos?.firmas.cabecera.numeroOs ?? '' };
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const responsables = agruparPorPersona(claves.map((c) => datos?.firmas.responsables.find((r) => r.clave === c)).filter((r): r is ResponsableFirma => !!r));
@@ -107,8 +109,13 @@ export default function PantallaFirma() {
     setMensaje(null);
     try {
       let ultimo = '';
-      for (const clave of r.claves) ultimo = (await firmarResponsable(token, idOs, clave, { modo: 'dispositivo', trazos })).mensaje;
-      avanzar(r.claves.length > 1 ? `Firma de ${r.nombre} registrada para ${r.claves.length} informes.` : ultimo);
+      let enTelefono = false;
+      for (const clave of r.claves) {
+        const x = await firmarResponsableOEncolar(token, datosOs, clave, { modo: 'dispositivo', trazos });
+        ultimo = x.mensaje;
+        enTelefono ||= x.estado === 'en_telefono';
+      }
+      avanzar(enTelefono ? ultimo : r.claves.length > 1 ? `Firma de ${r.nombre} registrada para ${r.claves.length} informes.` : ultimo);
     } catch (e) {
       const texto = e instanceof Error ? e.message : 'No se pudo registrar la firma.';
       if (e instanceof ErrorApi && e.idTipoMensaje === 1 && /propia firma/.test(texto)) setRechazo(texto);
@@ -123,7 +130,7 @@ export default function PantallaFirma() {
     setOcupado(true);
     try {
       let ultimo = '';
-      for (const clave of r.claves) ultimo = (await firmarResponsable(token, idOs, clave, { modo: 'ausente', motivo: motivo.trim() })).mensaje;
+      for (const clave of r.claves) ultimo = (await firmarResponsableOEncolar(token, datosOs, clave, { modo: 'ausente', motivo: motivo.trim() })).mensaje;
       setAusente(false);
       setMotivo('');
       avanzar(ultimo);

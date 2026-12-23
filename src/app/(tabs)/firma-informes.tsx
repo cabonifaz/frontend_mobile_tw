@@ -10,6 +10,7 @@ import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista } from '@/componentes/LienzoFirma';
+import { firmasPendientesDeOs, type FirmaPendiente } from '@/api/colaFirmas';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
@@ -43,6 +44,13 @@ export default function PantallaFirmaInformes() {
     return { firmas: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, leidoEn: Date.now() };
   }, String(idOs));
   useRefrescoAutomatico(recargar, 30);
+
+  // Firmas guardadas en el teléfono que todavía no se enviaron
+  const idUsuarioActual = usuario?.idUsuario ?? 0;
+  const [porEnviar, setPorEnviar] = useState<FirmaPendiente[]>([]);
+  useEffect(() => {
+    if (valido && idUsuarioActual > 0) void firmasPendientesDeOs(idUsuarioActual, idOs).then(setPorEnviar);
+  }, [valido, idUsuarioActual, idOs, datos]);
 
   // Al volver de firmar se vuelve a leer la lista (la primera lectura ya la hizo la consulta)
   const primeraVez = useRef(true);
@@ -114,7 +122,16 @@ export default function PantallaFirmaInformes() {
             </Text>
             {datos?.sinConexion && (
               <View style={{ marginBottom: 10 }}>
-                <Aviso mensaje={`Sin conexión: se muestra lo último guardado (${horaRespaldo(datos.guardadoEn)}). Firmar exige conexión.`} />
+                <Aviso mensaje={`Sin conexión: se muestra lo último guardado (${horaRespaldo(datos.guardadoEn)}). Firmar se guarda en el teléfono.`} />
+              </View>
+            )}
+
+            {porEnviar.length > 0 && (
+              <View style={[estilos.banner, estilos.bannerAmarillo]} testID="banner-por-enviar">
+                <Ionicons name="cloud-upload-outline" size={22} color={colores.amarilloTexto} />
+                <Text style={estilos.bannerTexto}>
+                  <Text style={{ fontWeight: '800' }}>{porEnviar.length === 1 ? '1 firma guardada' : `${porEnviar.length} firmas guardadas`} en el teléfono · por enviar.</Text> Se envían solas cuando vuelva la señal.
+                </Text>
               </View>
             )}
 

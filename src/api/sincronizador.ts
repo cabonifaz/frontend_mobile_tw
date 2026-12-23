@@ -1,6 +1,7 @@
 import { pendientesDe, sincronizarPendientes, suscribirCola } from './colaDemoras';
 import { accionesPendientes, sincronizarAccionesEquipos, suscribirColaEquipos } from './colaEquipos';
 import { capturasPendientes, sincronizarEvidencias, suscribirColaEvidencias } from './colaEvidencias';
+import { firmasPendientes, sincronizarFirmas, suscribirColaFirmas } from './colaFirmas';
 import { gastosPendientes, sincronizarGastos, suscribirColaGastos } from './colaGastos';
 import { pendientesJornada, sincronizarJornada, suscribirColaJornada } from './colaJornada';
 import { pendientesLlegadas, sincronizarLlegadas, suscribirColaLlegadas } from './colaLlegadas';
@@ -18,8 +19,9 @@ import { pendientesDeEnviar, sincronizarGuardados, suscribirGuardados } from './
  *   4. Demoras
  *   5. Trabajo del equipo (variables ambientales → ensayos → cabecera del informe)
  *   6. Fotos y videos (la IA los valida al llegar al servidor; solo se aceptan con el equipo en ejecución)
- *   7. Gastos de viáticos
- *   8. Guardados del asistente
+ *   7. Firmas de responsables y de la constancia (los informes ya deben estar generados en el servidor)
+ *   8. Gastos de viáticos
+ *   9. Guardados del asistente
  * Si un paso se queda sin señal, no se intentan los siguientes (también fallarían); un paso que falla por otra causa no frena a los demás.
  * Solo corre una ejecución a la vez: quien llame mientras hay una en curso recibe su mismo resultado.
  */
@@ -53,6 +55,7 @@ const PASOS: Paso[] = [
   { nombre: 'demoras', cuantos: async (u) => (await pendientesDe(u)).length, enviar: sincronizarPendientes },
   { nombre: 'trabajo', cuantos: pendientesTrabajo, enviar: sincronizarTrabajo },
   { nombre: 'evidencias', cuantos: async (u) => (await capturasPendientes(u)).length, enviar: sincronizarEvidencias },
+  { nombre: 'firmas', cuantos: firmasPendientes, enviar: sincronizarFirmas },
   { nombre: 'gastos', cuantos: async (u) => (await gastosPendientes(u)).length, enviar: sincronizarGastos },
   {
     nombre: 'guardados',
@@ -79,7 +82,7 @@ export async function contarPendientes(idUsuario: number): Promise<number> {
 
 /** Se llama cuando cambia cualquier cola (se guarda algo, se envía o se descarta). Devuelve la función para dejar de escuchar. */
 export function suscribirPendientes(f: () => void): () => void {
-  const bajas = [suscribirColaJornada, suscribirColaLlegadas, suscribirColaEquipos, suscribirCola, suscribirColaTrabajo, suscribirColaEvidencias, suscribirColaGastos, suscribirGuardados].map((s) => s(f));
+  const bajas = [suscribirColaJornada, suscribirColaLlegadas, suscribirColaEquipos, suscribirCola, suscribirColaTrabajo, suscribirColaEvidencias, suscribirColaFirmas, suscribirColaGastos, suscribirGuardados].map((s) => s(f));
   return () => bajas.forEach((baja) => baja());
 }
 

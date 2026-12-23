@@ -1,11 +1,12 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
-import { firmarConstancia, generarConstancia, obtenerConstanciaConRespaldo, obtenerEnlaceFirma, type Constancia, type EnlaceFirma, type Trazos } from '@/api/firmas';
+import { constanciaFirmadaEnTelefono, firmarConstanciaOEncolar } from '@/api/colaFirmas';
+import { generarConstancia, obtenerConstanciaConRespaldo, obtenerEnlaceFirma, type Constancia, type EnlaceFirma, type Trazos } from '@/api/firmas';
 import { pendientesJornada } from '@/api/colaJornada';
 import { obtenerJornadaConRespaldo } from '@/api/jornada';
 import { horaRespaldo } from '@/api/respaldo';
@@ -61,6 +62,9 @@ export default function PantallaConstancia() {
   const [actualizada, setActualizada] = useState<Constancia | null>(null);
   const [enlace, setEnlace] = useState<EnlaceFirma | null>(null);
   const [recordarSalida, setRecordarSalida] = useState(false);
+  /** La firma del cliente (o su formato físico) está guardada en el teléfono y falta enviarla. */
+  const [firmadaEnTelefono, setFirmadaEnTelefono] = useState(false);
+  const idUsuario = usuario?.idUsuario ?? 0;
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('Servicio no válido.', 400, 1);
@@ -78,6 +82,10 @@ export default function PantallaConstancia() {
       }
     }, [recargar]),
   );
+
+  useEffect(() => {
+    if (valido && idUsuario > 0) void constanciaFirmadaEnTelefono(idUsuario, idOs).then(setFirmadaEnTelefono);
+  }, [valido, idUsuario, idOs, datos, actualizada]);
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const k = actualizada ?? datos?.constancia ?? null;
@@ -121,10 +129,12 @@ export default function PantallaConstancia() {
     if (!firmaSuficiente(trazos) || !nombreFirmanteValido(nombre) || ocupado) return;
     setOcupado(true);
     try {
-      const r = await firmarConstancia(token, idOs, { trazos, nombre });
-      setActualizada(r.constancia);
+      const r = await firmarConstanciaOEncolar(token, { idUsuario, idOs, numeroOs: c?.numeroOs ?? '' }, { trazos, nombre });
       setModal(false);
+      if (r.estado === 'en_telefono') setFirmadaEnTelefono(true);
+      else setActualizada(null);
       setMensaje({ tipo: 'info', texto: r.mensaje });
+      if (r.estado === 'enviado') void recargar();
     } catch (e) {
       setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo guardar la firma.' });
       setModal(false);
@@ -205,7 +215,7 @@ export default function PantallaConstancia() {
             </Text>
             {datos?.sinConexion && !actualizada && (
               <View style={{ marginBottom: 10 }}>
-                <Aviso mensaje={`Sin conexión: se muestra lo último guardado (${horaRespaldo(datos.guardadoEn)}). Firmar y generar exigen conexión.`} />
+                <Aviso mensaje={`Sin conexión: se muestra lo último guardado (${horaRespaldo(datos.guardadoEn)}). Firmar se guarda en el teléfono; generar la constancia exige conexión.`} />
               </View>
             )}
             {mensaje && (
@@ -271,6 +281,16 @@ export default function PantallaConstancia() {
               </View>
             )}
 
+            {!c.firmada && firmadaEnTelefono && (
+              <View style={estilos.firmaCliente} testID="firma-cliente-en-telefono">
+                <Ionicons name="cloud-upload-outline" size={22} color={colores.primario} />
+                <View style={{ flex: 1 }}>
+                  <Text style={estilos.firmaClienteTitulo}>Firma del cliente guardada en el teléfono · por enviar</Text>
+                  <Text style={estilos.linea}>Se envía sola cuando vuelva la señal.</Text>
+                </View>
+              </View>
+            )}
+
             {esperaConformidad && (
               <>
                 <View style={estilos.falta} testID="pendiente-conformidad">
@@ -288,7 +308,7 @@ export default function PantallaConstancia() {
               </>
             )}
 
-            {!c.firmada && !c.enlaceEnviado && (
+            {!c.firmada && !c.enlaceEnviado && !firmadaEnTelefono && (
               <Pressable onPress={abrirFirma} style={[estilos.boton, estilos.botonPrimario]} accessibilityRole="button" testID="firma-cliente">
                 <Ionicons name="create-outline" size={20} color={colores.blanco} />
                 <Text style={estilos.botonPrimarioTexto}>Firma cliente</Text>

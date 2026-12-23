@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
-import { constanciaFormatoFisico, firmarResponsableFisico } from '@/api/firmas';
+import { constanciaFisicoOEncolar, firmarResponsableFisicoOEncolar } from '@/api/colaFirmas';
 import { Aviso } from '@/componentes/Aviso';
 import { CamaraApp } from '@/componentes/CamaraApp';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
@@ -45,8 +45,9 @@ export default function PantallaConstanciaFormatoFisico() {
     setOcupado(true);
     setError(null);
     try {
-      if (clave) for (const c of claves) await firmarResponsableFisico(token, idOs, c, { fotoUri: foto, nombre });
-      else await constanciaFormatoFisico(token, idOs, { fotoUri: foto, nombre });
+      const datosOs = { idUsuario: usuario?.idUsuario ?? 0, idOs, numeroOs: '' };
+      if (clave) for (const c of claves) await firmarResponsableFisicoOEncolar(token, datosOs, c, { fotoUri: foto, nombre });
+      else await constanciaFisicoOEncolar(token, datosOs, { fotoUri: foto, nombre });
       router.replace(clave ? { pathname: '/firma-informes', params: { id: String(idOs) } } : { pathname: '/constancia', params: { id: String(idOs) } });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar el formato físico.');
