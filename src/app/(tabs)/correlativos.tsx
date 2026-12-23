@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
-import { asignarCorrelativo, editarCorrelativo, generarReservaJefatura, obtenerCorrelativosJefaturaConRespaldo, type TicketJefatura } from '@/api/correlativos';
+import { asignarCorrelativo, editarCorrelativo, obtenerCorrelativosJefaturaConRespaldo, type TicketJefatura } from '@/api/correlativos';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
@@ -16,7 +16,6 @@ import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import {
-  codigosCortos,
   correlativoValido,
   EJEMPLO_CORRELATIVO,
   MAX_CORRELATIVO,
@@ -26,16 +25,14 @@ import {
   separarTicketsJefatura,
   textoAntiguedad,
   textoAsignado,
-  textoLibres,
   textoResultado,
-  textoUsados,
   toastAsignado,
 } from '@/utilidades/correlativos';
 
 /**
- * HU-34 — Correlativos de Metrología (Jefe de Metrología): las solicitudes de los técnicos. KPIs (Pendientes · Asignados hoy · Reservados), los tickets pendientes
+ * HU-34 — Correlativos de Metrología (Jefe de Metrología): las solicitudes de los técnicos. KPIs (Pendientes · Asignados hoy), los tickets pendientes
  * desplegables (técnico, orden, equipo, tipo de certificado, patrón y resultado) con el RESPONSABLE (se escribe letra por letra; solo se señala al técnico que envía como sugerencia) y el CORRELATIVO que el jefe escribe a mano (sin sugerencia) y "Asignar correlativo", que avisa al
- * técnico; y la RESERVA PARA TRABAJO SIN CONEXIÓN de cada técnico de Metrología (la reserva diaria se genera al abrir la pantalla). La secuencia CC-####-AAAA es única y la
+ * técnico. Sin señal el técnico trabaja con el correlativo ANTICIPADO que se le asigna aquí (ya no hay reserva diaria). La secuencia CC-####-AAAA es única y la
  * resuelve el back. Se actualiza sola cada ~30 s; asignar exige conexión. Solo el área de Metrología.
  */
 export default function PantallaCorrelativos() {
@@ -63,17 +60,6 @@ export default function PantallaCorrelativos() {
     return { panel: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
   });
   useRefrescoAutomatico(recargar, 30);
-
-  // La reserva diaria de todos los técnicos de Metrología se genera al abrir (idempotente por día)
-  const reservaPedida = useRef(false);
-  const hayPanel = !!datos && !error;
-  useEffect(() => {
-    if (!hayPanel || reservaPedida.current || !token) return;
-    reservaPedida.current = true;
-    void generarReservaJefatura(token)
-      .then((r) => (r.generados > 0 ? recargar() : undefined))
-      .catch(() => undefined);
-  }, [hayPanel, token, recargar]);
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Jefe de Metrología';
   const panel = datos?.panel ?? null;
@@ -174,7 +160,6 @@ export default function PantallaCorrelativos() {
             <View style={estilos.kpis} testID="kpis-correlativos">
               <Kpi valor={k.pendientes} texto="Pendientes" color={colores.naranja} />
               <Kpi valor={k.asignadosHoy} texto="Asignados hoy" color={colores.verde} />
-              <Kpi valor={k.reservados} texto="Reservados" color={colores.primario} />
             </View>
 
             {!!mensaje && (
@@ -328,40 +313,6 @@ export default function PantallaCorrelativos() {
                 </View>
               );
             })}
-
-            <Text style={estilos.seccion}>RESERVA PARA TRABAJO SIN CONEXIÓN</Text>
-            <View style={estilos.tarjeta}>
-              <Text style={estilos.reservaTexto}>
-                Cada técnico de Metrología recibe correlativos reservados al iniciar el día ({k.reservaDiaria} por técnico), para usarlos si no tiene señal.
-              </Text>
-              {panel.reserva.length === 0 ? (
-                <Text style={[estilos.reservaTexto, { marginTop: 10 }]}>Aún no hay correlativos reservados.</Text>
-              ) : (
-                <View style={estilos.reservaLista}>
-                  {panel.reserva.map((r, i) => (
-                    <View key={r.idUsuario} style={[estilos.reservaFila, i > 0 && estilos.reservaSeparador]} testID={`reserva-${r.idUsuario}`}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={estilos.reservaNombre}>{r.tecnico}</Text>
-                        {r.libres > 0 && <Text style={estilos.reservaDetalle}>{codigosCortos(r.codigosLibres)}</Text>}
-                        {r.usados > 0 && <Text style={estilos.reservaDetalle}>{codigosCortos(r.usadosTexto)}</Text>}
-                      </View>
-                      <View style={{ gap: 4, alignItems: 'flex-end' }}>
-                        {r.libres > 0 && (
-                          <View style={[estilos.pill, { backgroundColor: colores.azulFondo }]}>
-                            <Text style={[estilos.pillTexto, { color: colores.azulTexto }]}>{textoLibres(r.libres)}</Text>
-                          </View>
-                        )}
-                        {r.usados > 0 && (
-                          <View style={[estilos.pill, { backgroundColor: colores.amarilloFondo }]}>
-                            <Text style={[estilos.pillTexto, { color: colores.amarilloTexto }]}>{textoUsados(r.usados)}</Text>
-                          </View>
-                        )}
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              )}
-            </View>
           </>
         )}
       </ScrollView>

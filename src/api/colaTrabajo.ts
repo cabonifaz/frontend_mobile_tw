@@ -5,6 +5,7 @@ import { ensayosConGuardado, fusionarCabecera, cabeceraConPendientes } from '@/u
 import { sistemaArchivos } from './archivosLocales';
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
+import { guardarCertificado } from './correlativos';
 import { guardarEnsayos, type Ensayos, type GuardarEnsayos } from './ensayos';
 import { guardarCabeceraInforme, type CabeceraInforme, type GuardarCabecera } from './informe';
 import type { Ubicacion } from './ruta';
@@ -19,16 +20,23 @@ import { guardarVariablesAmbientales, type NuevasVariables, type TrabajoEquipo }
  *  - Es UN pendiente por «documento»: tipo + técnico + OS + equipo. Guardar de nuevo REEMPLAZA al anterior (variables y ensayos son una foto completa); la cabecera
  *    del informe se FUSIONA sección por sección (el servidor solo toca las secciones que vienen: la última versión de cada una gana).
  *  - Los cálculos (E, EMP, conformidad, error crítico) se hacen en el teléfono para mostrar lo guardado; el servidor los vuelve a calcular al recibirlo.
- *  - Orden de envío por equipo: variables → ensayos → cabecera (Ensayos necesita las variables). Sin señal se corta y se conserva; si el servidor rechaza por una regla
+ *  - Orden de envío por equipo: variables → ensayos → cabecera → certificado (Ensayos necesita las variables; el certificado necesita los ensayos finalizados). Sin señal se corta y se conserva; si el servidor rechaza por una regla
  *    de negocio (el equipo ya no está en ejecución, el informe ya se generó…) se descarta y se avisa; los fallos del servidor (5xx) se reintentan hasta 10 veces.
  *  - Se guarda en UN archivo por técnico en la carpeta de documentos de la app (el almacenamiento seguro limita cada valor a ~2 KB). Sobrevive al cierre de sesión y
  *    solo se envía con el token del MISMO técnico. Si la app instalada no trae el módulo de archivos NO se guarda nada: se mantiene el aviso «exige conexión».
- *  - Fuera de alcance sin señal: finalizar el equipo (Hard Stop), subir fotos de una falla, llamar al encargado, el correlativo y la constancia.
+ *  - El CERTIFICADO (el correlativo que Metrología asignó con anticipación) también queda en el teléfono sin señal y se envía al final (después de los ensayos, que el
+ *    servidor exige finalizados). El correlativo se solicita con señal (en ruta, «correlativo anticipado»); ya descargado, se usa sin señal.
+ *  - Fuera de alcance sin señal: finalizar el equipo (Hard Stop), subir fotos de una falla, llamar al encargado y la constancia.
  */
 
-export type TipoTrabajo = 'variables' | 'ensayos' | 'cabecera';
-const ORDEN_TIPO: Record<TipoTrabajo, number> = { variables: 0, ensayos: 1, cabecera: 2 };
-const NOMBRE_TIPO: Record<TipoTrabajo, string> = { variables: 'las variables ambientales', ensayos: 'los ensayos', cabecera: 'la cabecera del informe' };
+export type TipoTrabajo = 'variables' | 'ensayos' | 'cabecera' | 'certificado';
+const ORDEN_TIPO: Record<TipoTrabajo, number> = { variables: 0, ensayos: 1, cabecera: 2, certificado: 3 };
+const NOMBRE_TIPO: Record<TipoTrabajo, string> = { variables: 'las variables ambientales', ensayos: 'los ensayos', cabecera: 'la cabecera del informe', certificado: 'el correlativo del certificado' };
+
+/** El certificado guardado en el teléfono: el correlativo asignado por Metrología. */
+export interface CuerpoCertificado {
+  numeroCertificado: string;
+}
 /** Tamaño máximo de un pendiente (el servidor limita la cabecera a 64 KB). */
 const MAX_BYTES = 60 * 1024;
 
@@ -41,8 +49,8 @@ export interface TrabajoPendiente {
   /** "Balanza de plataforma #01", para los avisos. */
   equipo: string;
   tipo: TipoTrabajo;
-  /** Lo mismo que se enviaría con conexión: NuevasVariables · GuardarEnsayos · GuardarCabecera (parcial). */
-  cuerpo: NuevasVariables | GuardarEnsayos | GuardarCabecera;
+  /** Lo mismo que se enviaría con conexión: NuevasVariables · GuardarEnsayos · GuardarCabecera (parcial) · CuerpoCertificado. */
+  cuerpo: NuevasVariables | GuardarEnsayos | GuardarCabecera | CuerpoCertificado;
   /** ISO 8601, UTC: la hora en que el técnico guardó. */
   capturadoEn: string;
   /** Última posición conocida de la app (informativa: estos envíos no la guardan en el servidor). */
@@ -257,6 +265,29 @@ export async function guardarCabeceraOEncolar(
   }
 }
 
+/** Certificado / correlativo: se guarda; sin señal queda en el teléfono (el correlativo ya estaba descargado) y se envía solo con la hora en que se tocó Guardar. */
+export async function guardarCertificadoOEncolar(
+  token: string,
+  d: DatosEquipoTrabajo & { idOs: number; idOsEquipo: number },
+  numeroCertificado: string,
+): Promise<ResultadoGuardado<null>> {
+  const capturadoEn = new Date().toISOString();
+  try {
+    const r = await guardarCertificado(token, d.idOs, d.idOsEquipo, numeroCertificado);
+    return { estado: 'enviado', mensaje: r.mensaje, datos: null };
+  } catch (e) {
+    if (!sinSenal(e)) throw e;
+    await encolar({ ...d, tipo: 'certificado', cuerpo: { numeroCertificado }, capturadoEn });
+    return { estado: 'en_telefono', mensaje: MENSAJE_EN_TELEFONO, datos: null };
+  }
+}
+
+/** El correlativo del certificado guardado en el teléfono de un equipo, o null. */
+export async function certificadoPendienteDeEquipo(idUsuario: number, idOs: number, idOsEquipo: number): Promise<string | null> {
+  const p = (await pendientesDeEquipoTrabajo(idUsuario, idOs, idOsEquipo)).find((x) => x.tipo === 'certificado');
+  return p ? (p.cuerpo as CuerpoCertificado).numeroCertificado : null;
+}
+
 // ── Envío ───────────────────────────────────────────────────────────────────────────────────────────
 
 async function hayConexion(token: string): Promise<boolean> {
@@ -270,7 +301,7 @@ async function hayConexion(token: string): Promise<boolean> {
 
 let enCurso: Promise<ResumenTrabajo> | null = null;
 
-/** Envía el trabajo guardado del técnico (variables → ensayos → cabecera). No se pisa a sí misma. */
+/** Envía el trabajo guardado del técnico (variables → ensayos → cabecera → certificado). No se pisa a sí misma. */
 export function sincronizarTrabajo(token: string, idUsuario: number): Promise<ResumenTrabajo> {
   if (!enCurso) {
     enCurso = ejecutar(token, idUsuario).finally(() => {
@@ -290,6 +321,9 @@ async function enviar(token: string, p: TrabajoPendiente): Promise<void> {
       return;
     case 'cabecera':
       await guardarCabeceraInforme(token, p.idOs, p.idOsEquipo, p.cuerpo as GuardarCabecera, { capturadoEn: p.capturadoEn, intentos: p.intentos });
+      return;
+    case 'certificado':
+      await guardarCertificado(token, p.idOs, p.idOsEquipo, (p.cuerpo as CuerpoCertificado).numeroCertificado);
       return;
   }
 }

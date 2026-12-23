@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
-import { generarMiReserva, obtenerSolicitudConRespaldo, solicitarCorrelativo } from '@/api/correlativos';
+import { obtenerSolicitudConRespaldo, solicitarCorrelativo } from '@/api/correlativos';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
@@ -22,7 +22,7 @@ import { MAX_OBSERVACION, MAX_TIPO_OTRO, claseCapacidad, esTipoOtro, etiquetaOrd
  *  - "Datos del equipo" (orden, equipo, serie, código, COD TW, clase y capacidad) con la etiqueta OS · Servicio técnico u OM · Metrología según la RQ.
  *  - "Nueva solicitud": tipo de certificado* y observación. El back exige el equipo en ejecución y los ensayos finalizados, y un solo ticket abierto por equipo.
  *  - Si Metrología ya asignó el correlativo, aquí mismo se ve y se usa ("Usar correlativo" lleva al modal "Correlativo y certificado" del trabajo en el equipo).
- *  - Solicitar exige conexión. Un técnico de Metrología recibe además su reserva diaria de correlativos al abrir esta pantalla.
+ *  - Solicitar exige conexión. Sin señal se trabaja con el correlativo anticipado que Metrología asigna antes de llegar a planta.
  */
 export default function PantallaSolicitudCorrelativo() {
   const { sesion } = useSesion();
@@ -48,17 +48,6 @@ export default function PantallaSolicitudCorrelativo() {
     ]);
     return { sol: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos };
   }, `${params.id ?? ''}|${params.equipo ?? ''}`);
-
-  // Técnico de Metrología: la reserva diaria de correlativos se genera al abrir (idempotente por día)
-  const reservaPedida = useRef(false);
-  const esTecnicoMet = datos?.sol.cabecera.tecnicoMetrologia ?? false;
-  useEffect(() => {
-    if (!esTecnicoMet || reservaPedida.current || !token) return;
-    reservaPedida.current = true;
-    void generarMiReserva(token)
-      .then((r) => (r.generados > 0 ? recargar() : undefined))
-      .catch(() => undefined);
-  }, [esTecnicoMet, token, recargar]);
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const sol = datos?.sol;

@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { guardarCertificado, obtenerSolicitud } from '@/api/correlativos';
+import { certificadoPendienteDeEquipo, guardarCertificadoOEncolar } from '@/api/colaTrabajo';
+import { obtenerSolicitudConRespaldo } from '@/api/correlativos';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
-import { codigosCortos, fechaHoraDe } from '@/utilidades/correlativos';
+import { fechaHoraDe } from '@/utilidades/correlativos';
 
 interface Props {
   visible: boolean;
@@ -20,8 +21,8 @@ interface Props {
 
 /**
  * HU-14 — Modal "Correlativo y certificado" (etapa 5 del trabajo en el equipo): el correlativo que Metrología asignó al equipo (con su ticket, área y fecha) se coloca como
- * "Certificado / constancia*" y al guardar forma parte del informe técnico, vinculado al número de serie. Sin correlativo asignado, un técnico de Metrología puede
- * elegir uno de su reserva diaria (queda "usado · por confirmar"). Guardar exige conexión.
+ * "Certificado / constancia*" y al guardar forma parte del informe técnico, vinculado al número de serie. Ya no hay reserva diaria: el correlativo se solicita con
+ * anticipación (con señal) y Metrología lo asigna; sin señal se puede guardar igual: queda en el teléfono y se envía solo al volver la conexión.
  */
 export function CertificadoModal(props: Props) {
   if (!props.visible) return null;
@@ -36,23 +37,31 @@ export function CertificadoModal(props: Props) {
 
 function Contenido({ idOs, idOsEquipo, onCerrar }: Props) {
   const { sesion } = useSesion();
-  const [elegido, setElegido] = useState<string | null>(null);
+  const [enTelefono, setEnTelefono] = useState<string | null>(null); // correlativo ya guardado en el teléfono, por enviar
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { datos, cargando, error: errorCarga } = useConsulta((token) => obtenerSolicitud(token, idOs, idOsEquipo), `modal-cert|${idOs}|${idOsEquipo}`);
+  const idUsuario = sesion?.usuario?.idUsuario ?? 0;
+  const { datos, cargando, error: errorCarga } = useConsulta(async (token) => (await obtenerSolicitudConRespaldo(token, idUsuario, idOs, idOsEquipo)).datos, `modal-cert|${idOs}|${idOsEquipo}`);
   const c = datos?.cabecera;
   const asignado = datos?.asignado ?? null;
-  const reserva = datos?.reservaLibre ?? [];
-  // Lo elegido a mano (reserva) o, si no, el correlativo asignado por Metrología
-  const seleccionado = elegido ?? asignado?.correlativo ?? null;
+  // El correlativo que Metrología asignó (no hay reserva ni se sugiere otro)
+  const seleccionado = asignado?.correlativo ?? null;
+
+  useEffect(() => {
+    if (idUsuario > 0) void certificadoPendienteDeEquipo(idUsuario, idOs, idOsEquipo).then(setEnTelefono);
+  }, [idUsuario, idOs, idOsEquipo]);
 
   async function guardar() {
     if (!sesion || !seleccionado) return;
     setGuardando(true);
     setError(null);
     try {
-      await guardarCertificado(sesion.token, idOs, idOsEquipo, seleccionado);
+      const r = await guardarCertificadoOEncolar(sesion.token, { idUsuario, numeroOs: c?.numeroOs ?? '', equipo: c?.equipo ?? '', idOs, idOsEquipo }, seleccionado);
+      if (r.estado === 'en_telefono') {
+        setEnTelefono(seleccionado);
+        return;
+      }
       onCerrar(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar el certificado.');
@@ -79,7 +88,14 @@ function Contenido({ idOs, idOsEquipo, onCerrar }: Props) {
             {c.codigoCliente ? ` · ${c.codigoCliente}` : ''}
           </Text>
 
-          {c.numeroCertificado ? (
+          {!c.numeroCertificado && !!enTelefono ? (
+            <View style={estilos.guardado} testID="certificado-en-telefono">
+              <Ionicons name="cloud-upload-outline" size={22} color={colores.primario} />
+              <Text style={estilos.guardadoTexto}>
+                Certificado <Text style={{ fontWeight: '800' }}>{enTelefono}</Text> guardado en el teléfono · por enviar. Se envía solo cuando vuelva la señal.
+              </Text>
+            </View>
+          ) : c.numeroCertificado ? (
             <View style={estilos.guardado} testID="certificado-vigente">
               <Ionicons name="checkmark-circle" size={22} color={colores.verde} />
               <Text style={estilos.guardadoTexto}>
@@ -103,27 +119,7 @@ function Contenido({ idOs, idOsEquipo, onCerrar }: Props) {
                 </View>
               )}
 
-              {!asignado && reserva.length > 0 && (
-                <View style={{ marginTop: 14 }}>
-                  <Text style={estilos.etiqueta}>Tu reserva del día</Text>
-                  <View style={estilos.chips}>
-                    {reserva.map((r) => (
-                      <Pressable
-                        key={r}
-                        onPress={() => setElegido(r)}
-                        style={[estilos.chip, seleccionado === r && estilos.chipActivo]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: seleccionado === r }}
-                        testID={`reserva-${r}`}
-                      >
-                        <Text style={[estilos.chipTexto, seleccionado === r && { color: colores.blanco }]}>{codigosCortos(r)}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              {!asignado && reserva.length === 0 && (
+              {!asignado && (
                 <View style={{ marginTop: 14 }}>
                   <Aviso mensaje="Aún no tienes un correlativo asignado. Solicítalo a Metrología y se habilitará aquí." />
                   <View style={{ marginTop: 10 }}>
@@ -154,7 +150,7 @@ function Contenido({ idOs, idOsEquipo, onCerrar }: Props) {
                 </View>
               )}
               <View style={{ marginTop: 14 }}>
-                <Boton titulo="Guardar" onPress={() => void guardar()} cargando={guardando} deshabilitado={!seleccionado} />
+                <Boton titulo="Guardar" onPress={() => void guardar()} cargando={guardando} deshabilitado={!seleccionado || !!enTelefono} />
               </View>
             </>
           )}
