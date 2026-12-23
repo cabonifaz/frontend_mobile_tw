@@ -7,6 +7,7 @@ import { cerrarEquipoProvisional } from '@/api/colaTrabajo';
 import { ErrorApi } from '@/api/cliente';
 import { precargarEquipo } from '@/api/descargaDelDia';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
+import type { SolicitudCorrelativo } from '@/api/correlativos';
 import type { Evidencias } from '@/api/evidencias';
 import { generarInforme, validarCierre, type CabeceraInforme, type CierreEquipo } from '@/api/informe';
 import { guardarProgreso, marcarProgresoPorFirmar } from '@/api/progreso';
@@ -26,7 +27,7 @@ import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { porcentaje } from '@/utilidades/progreso';
 import { avanceEtapas, etapaResuelta, etapasPorResolver, rutaDeEtapa, textoEstadoEtapa, textoPendientesPorResolver } from '@/utilidades/trabajo';
-import { textoRegistros, trabajoConFotosEnCola, trabajoConPendientes } from '@/utilidades/trabajoPendiente';
+import { textoRegistros, trabajoConCorrelativoPedido, trabajoConFotosEnCola, trabajoConPendientes } from '@/utilidades/trabajoPendiente';
 
 /**
  * HU-08 — Trabajo en el equipo.
@@ -78,7 +79,9 @@ export default function PantallaTrabajoEquipo() {
     const cabeceraInforme = await leerRespaldo<CabeceraInforme>(usuario?.idUsuario ?? 0, `informe.${idOs}.${idOsEquipo}`).catch(() => null);
     // Lo último descargado del registro fotográfico: con él y las tomas en cola se sabe si las fotos quedan completas en el teléfono
     const panelEvidencias = await leerRespaldo<Evidencias>(usuario?.idUsuario ?? 0, `evidencias.${idOs}.${idOsEquipo}`).catch(() => null);
-    return { trabajo: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, cabeceraInforme, panelEvidencias };
+    // Lo último descargado de la solicitud de correlativo: con él se sabe si el técnico ya pidió el correlativo anticipado
+    const solicitudCorrelativo = await leerRespaldo<SolicitudCorrelativo>(usuario?.idUsuario ?? 0, `correlativo.solicitud.${idOs}.${idOsEquipo}`).catch(() => null);
+    return { trabajo: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, cabeceraInforme, panelEvidencias, solicitudCorrelativo };
   }, `${params.id ?? ''}|${params.equipo ?? ''}|${enviadas}`);
 
   // Con señal, se deja en el teléfono lo que las demás etapas (fotos, ensayos, cabecera, correlativo) necesitarán si luego se pierde la señal
@@ -101,7 +104,9 @@ export default function PantallaTrabajoEquipo() {
   const t = useMemo(() => {
     if (!datos?.trabajo) return undefined;
     const conTrabajo = trabajoConPendientes(datos.trabajo, pendientes, datos.cabeceraInforme);
-    return trabajoConFotosEnCola(conTrabajo, datos.panelEvidencias, new Set(capturasEnCola.map((c) => c.codigo as string)));
+    const conFotos = trabajoConFotosEnCola(conTrabajo, datos.panelEvidencias, new Set(capturasEnCola.map((c) => c.codigo as string)));
+    // Solo sin señal: con señal el servidor valida la etapa del correlativo de verdad
+    return datos.sinConexion ? trabajoConCorrelativoPedido(conFotos, datos.solicitudCorrelativo) : conFotos;
   }, [datos, pendientes, capturasEnCola]);
   const c = t?.cabecera;
 

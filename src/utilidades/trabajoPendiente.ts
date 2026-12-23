@@ -1,6 +1,7 @@
 import type { CuerpoCertificado, TrabajoPendiente } from '@/api/colaTrabajo';
 import type { Ensayos, GuardarEnsayos, LecturaExcentricidad, LecturaPesaje } from '@/api/ensayos';
 import type { CabeceraInforme, Falla, GuardarCabecera, LecturaGeneral, LecturaPrueba, PruebasGenerales } from '@/api/informe';
+import type { SolicitudCorrelativo } from '@/api/correlativos';
 import type { Evidencias } from '@/api/evidencias';
 import type { EtapaTrabajo, NuevasVariables, TrabajoEquipo } from '@/api/trabajo';
 import { evaluar } from '@/utilidades/ensayos';
@@ -61,6 +62,10 @@ export function trabajoConPendientes(t: TrabajoEquipo, pendientes: readonly Trab
       if (v && e.estado === 'bloqueado') return { ...e, estado: 'pendiente', detalle: 'Pesaje y excentricidad' };
     }
     // El correlativo asignado por Metrología ya se guardó en el teléfono como certificado del equipo
+    // Ensayo finalizado en el teléfono (el servidor aún no lo sabe): el correlativo anticipado ya se puede usar, la etapa no queda bloqueada
+    if (e.codigo === 'correlativo' && !pcert && e.estado === 'bloqueado' && g?.finalizar && !g.motivoErrorCritico) {
+      return { ...e, estado: 'pendiente', detalle: 'Usa el correlativo que Metrología asignó' };
+    }
     if (e.codigo === 'correlativo' && pcert) {
       return { ...e, estado: 'conforme', enTelefono: true, detalle: `Certificado ${(pcert.cuerpo as CuerpoCertificado).numeroCertificado}` };
     }
@@ -159,6 +164,25 @@ export function trabajoConFotosEnCola(t: TrabajoEquipo, panel: Evidencias | null
     e.codigo === 'fotos' ? { ...e, estado: 'conforme', enTelefono: true, detalle: 'Fotos guardadas en el teléfono · la IA las valida al enviarlas' } : e,
   );
   return { ...t, etapas, cabecera: { ...t.cabecera, etapasConformes: etapas.filter((e) => etapaResuelta(e.estado)).length } };
+}
+
+/**
+ * Sin señal: si el técnico ya pidió el correlativo anticipado (hay un ticket abierto, asignado o el certificado ya lo lleva), la etapa «Correlativo y certificado» cuenta como conforme: al volver
+ * la señal el cierre usa el correlativo que Metrología asigne. Sin haber pedido el correlativo no cambia nada. `solicitud` = lo último descargado de la solicitud del equipo.
+ */
+export function trabajoConCorrelativoPedido(t: TrabajoEquipo, solicitud: SolicitudCorrelativo | null | undefined): TrabajoEquipo {
+  const e = t.etapas.find((x) => x.codigo === 'correlativo');
+  if (!e || !solicitud || etapaResuelta(e.estado)) return t;
+  const c = solicitud.cabecera;
+  const pedido = !!c.numeroCertificado || !!solicitud.asignado || c.ticketAbiertoId != null;
+  if (!pedido) return t;
+  const detalle = c.numeroCertificado
+    ? `Certificado ${c.numeroCertificado}`
+    : solicitud.asignado
+      ? `Correlativo ${solicitud.asignado.correlativo} asignado · se usa al enviar el informe`
+      : `Correlativo anticipado ${c.ticketAbiertoNumero ?? ''} pedido · Metrología lo asignará`.replace('  ', ' ');
+  const etapas: EtapaTrabajo[] = t.etapas.map((x) => (x.codigo === 'correlativo' ? { ...x, estado: 'conforme', detalle } : x));
+  return { ...t, etapas, cabecera: { ...t.cabecera, etapasConformes: etapas.filter((x) => etapaResuelta(x.estado)).length } };
 }
 
 /** La cabecera del informe con las secciones guardadas en el teléfono (y los ensayos finalizados sin enviar). */

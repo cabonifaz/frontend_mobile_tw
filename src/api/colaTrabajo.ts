@@ -5,7 +5,7 @@ import { ensayosConGuardado, fusionarCabecera, cabeceraConPendientes } from '@/u
 import { sistemaArchivos } from './archivosLocales';
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
-import { guardarCertificado } from './correlativos';
+import { guardarCertificado, obtenerSolicitud } from './correlativos';
 import { generarInforme } from './informe';
 import { guardarEnsayos, type Ensayos, type GuardarEnsayos } from './ensayos';
 import { guardarCabeceraInforme, type CabeceraInforme, type GuardarCabecera } from './informe';
@@ -356,6 +356,29 @@ export function sincronizarCierres(token: string, idUsuario: number): Promise<Re
   return enCursoCierres;
 }
 
+/** El cierre provisional espera a que Metrología asigne el correlativo anticipado: no es un fallo, se reintenta sin gastar intentos. */
+class EsperaCorrelativo extends Error {}
+/** Cierres cuyo aviso de espera ya se mostró (no se repite en cada vuelta del sincronizador). */
+const esperaAvisada = new Set<string>();
+
+/**
+ * Antes de enviar el cierre: si el correlativo anticipado ya fue asignado y el certificado del equipo todavía no lo lleva, se usa (el técnico ya lo había pedido); si Metrología aún no lo
+ * asigna, el cierre espera. Sin ticket de correlativo no se toca nada: el servidor valida la etapa como siempre.
+ */
+async function asegurarCertificado(token: string, p: TrabajoPendiente): Promise<void> {
+  const s = await obtenerSolicitud(token, p.idOs, p.idOsEquipo);
+  if (s.cabecera.numeroCertificado) return;
+  if (s.asignado) {
+    await guardarCertificado(token, p.idOs, p.idOsEquipo, s.asignado.correlativo);
+    return;
+  }
+  if (s.cabecera.ticketAbiertoId) {
+    throw new EsperaCorrelativo(
+      `El cierre de ${p.equipo} (${p.numeroOs}) espera el correlativo: Metrología aún no asigna ${s.cabecera.ticketAbiertoNumero ?? 'el ticket'}. Se enviará solo cuando lo asigne.`,
+    );
+  }
+}
+
 async function enviar(token: string, p: TrabajoPendiente): Promise<void> {
   switch (p.tipo) {
     case 'variables':
@@ -371,6 +394,7 @@ async function enviar(token: string, p: TrabajoPendiente): Promise<void> {
       await guardarCertificado(token, p.idOs, p.idOsEquipo, (p.cuerpo as CuerpoCertificado).numeroCertificado);
       return;
     case 'cierre':
+      await asegurarCertificado(token, p);
       await generarInforme(token, p.idOs, p.idOsEquipo, { capturadoEn: p.capturadoEn, intentos: p.intentos });
       return;
   }
@@ -392,6 +416,13 @@ async function ejecutar(token: string, idUsuario: number, cierres: boolean): Pro
       resumen.enviadas++;
       if (p.tipo === 'cierre') cerrados.set(p.numeroOs, [...(cerrados.get(p.numeroOs) ?? []), p.equipo]);
     } catch (e) {
+      if (e instanceof EsperaCorrelativo) {
+        if (!esperaAvisada.has(p.idLocal)) {
+          esperaAvisada.add(p.idLocal);
+          resumen.avisos.push(e.message);
+        }
+        continue;
+      }
       const destino = e instanceof ErrorApi ? clasificarFallo(e.estadoHttp, e.idTipoMensaje) : 'reintentar';
       if (destino === 'sesion') break;
       if (destino === 'rechazada') {
