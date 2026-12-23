@@ -13,15 +13,16 @@ import { pendientesDeEnviar, sincronizarGuardados, suscribirGuardados } from './
  * `MonitorCampo` al abrir la app, al volver a ella, cada 30 s y en cuanto vuelve la señal.
  *
  * Orden (cada paso depende de los anteriores):
- *   1. Jornada (marcaciones del Reloj Marcador)
+ *   1. Jornada (marcaciones del Reloj Marcador) hasta antes de la salida de planta
  *   2. Llegadas a planta (una demora de ingreso a planta y las acciones de los equipos necesitan la llegada registrada)
  *   3. Acciones de los equipos (iniciar · pausar · reanudar: el trabajo del equipo solo se acepta con el equipo en ejecución)
  *   4. Demoras
  *   5. Trabajo del equipo (variables ambientales → ensayos → cabecera del informe)
  *   6. Fotos y videos (la IA los valida al llegar al servidor; solo se aceptan con el equipo en ejecución)
  *   7. Firmas de responsables y de la constancia (los informes ya deben estar generados en el servidor)
- *   8. Gastos de viáticos
- *   9. Guardados del asistente
+ *   8. Salida de planta y lo que sigue (después de las firmas, para que el aviso de «firma pendiente» a Jefatura sea cierto)
+ *   9. Gastos de viáticos
+ *  10. Guardados del asistente
  * Si un paso se queda sin señal, no se intentan los siguientes (también fallarían); un paso que falla por otra causa no frena a los demás.
  * Solo corre una ejecución a la vez: quien llame mientras hay una en curso recibe su mismo resultado.
  */
@@ -46,16 +47,20 @@ interface Paso {
   /** Cuántos registros hay por enviar (0 = se omite el paso). */
   cuantos: (idUsuario: number) => Promise<number>;
   enviar: (token: string, idUsuario: number) => Promise<ResumenParcial>;
+  /** false = sus registros ya se cuentan en otro paso (la cola de la jornada se envía en dos pasos). */
+  enTotal?: boolean;
 }
 
 const PASOS: Paso[] = [
-  { nombre: 'jornada', cuantos: async (u) => (await pendientesJornada(u)).length, enviar: sincronizarJornada },
+  { nombre: 'jornada', cuantos: async (u) => (await pendientesJornada(u)).length, enviar: (token, u) => sincronizarJornada(token, u, 'antes_de_salir') },
   { nombre: 'llegadas', cuantos: async (u) => (await pendientesLlegadas(u)).length, enviar: sincronizarLlegadas },
   { nombre: 'equipos', cuantos: async (u) => (await accionesPendientes(u)).length, enviar: sincronizarAccionesEquipos },
   { nombre: 'demoras', cuantos: async (u) => (await pendientesDe(u)).length, enviar: sincronizarPendientes },
   { nombre: 'trabajo', cuantos: pendientesTrabajo, enviar: sincronizarTrabajo },
   { nombre: 'evidencias', cuantos: async (u) => (await capturasPendientes(u)).length, enviar: sincronizarEvidencias },
   { nombre: 'firmas', cuantos: firmasPendientes, enviar: sincronizarFirmas },
+  // La salida de planta va DESPUÉS de las firmas: el servidor avisa a Jefatura solo si la firma del cliente sigue pendiente
+  { nombre: 'salida', cuantos: async (u) => (await pendientesJornada(u)).length, enviar: (token, u) => sincronizarJornada(token, u, 'salida'), enTotal: false },
   { nombre: 'gastos', cuantos: async (u) => (await gastosPendientes(u)).length, enviar: sincronizarGastos },
   {
     nombre: 'guardados',
@@ -71,6 +76,7 @@ const PASOS: Paso[] = [
 export async function contarPendientes(idUsuario: number): Promise<number> {
   let total = 0;
   for (const p of PASOS) {
+    if (p.enTotal === false) continue;
     try {
       total += await p.cuantos(idUsuario);
     } catch {

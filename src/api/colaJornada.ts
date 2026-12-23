@@ -98,21 +98,33 @@ export interface ResumenJornadaEnviada {
   sinConexion: boolean;
 }
 
-let enCurso: Promise<ResumenJornadaEnviada> | null = null;
+/**
+ * Qué parte de la cola se envía. La salida de planta (y lo que viene después) se envía DESPUÉS de las firmas guardadas en el teléfono: el servidor, al recibir la
+ * salida, revisa si la firma del cliente sigue pendiente y avisa a Jefatura; si la salida llegara antes que la firma que el cliente ya dio en planta, avisaría por error.
+ *   'antes_de_salir' = marcaciones anteriores a la salida de planta · 'salida' = desde la salida de planta en adelante · sin valor = todas.
+ */
+export type FaseJornada = 'antes_de_salir' | 'salida';
+
+const enCurso = new Map<string, Promise<ResumenJornadaEnviada>>();
 
 /** Envía las marcaciones pendientes del técnico, en orden. No se pisa a sí misma. */
-export function sincronizarJornada(token: string, idUsuario: number): Promise<ResumenJornadaEnviada> {
-  if (!enCurso) {
-    enCurso = ejecutar(token, idUsuario).finally(() => {
-      enCurso = null;
+export function sincronizarJornada(token: string, idUsuario: number, fase?: FaseJornada): Promise<ResumenJornadaEnviada> {
+  const clave = fase ?? 'todo';
+  let p = enCurso.get(clave);
+  if (!p) {
+    p = ejecutar(token, idUsuario, fase).finally(() => {
+      enCurso.delete(clave);
     });
+    enCurso.set(clave, p);
   }
-  return enCurso;
+  return p;
 }
 
-async function ejecutar(token: string, idUsuario: number): Promise<ResumenJornadaEnviada> {
+async function ejecutar(token: string, idUsuario: number, fase?: FaseJornada): Promise<ResumenJornadaEnviada> {
   const resumen: ResumenJornadaEnviada = { enviadas: 0, avisos: [], pendientes: 0, sinConexion: false };
-  const lista = await pendientesJornada(idUsuario);
+  const todas = await pendientesJornada(idUsuario);
+  const iSalida = todas.findIndex((p) => p.tipo === 'salida_planta');
+  const lista = fase === 'antes_de_salir' ? (iSalida < 0 ? todas : todas.slice(0, iSalida)) : fase === 'salida' ? (iSalida < 0 ? [] : todas.slice(iSalida)) : todas;
   if (entorno.usarMock) return { ...resumen, pendientes: lista.length };
 
   for (const p of lista) {
