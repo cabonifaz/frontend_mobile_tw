@@ -111,6 +111,20 @@ export function correlativoValido(texto: string): boolean {
   return normalizarCorrelativo(texto).length <= MAX_CORRELATIVO;
 }
 
+export interface OpcionResponsable {
+  idUsuario: number;
+  nombre: string;
+}
+
+const sinTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Responsables que coinciden con lo escrito (sin distinguir mayúsculas ni tildes; cada palabra escrita debe estar en el nombre). Máximo 5. */
+export function filtrarResponsables(opciones: readonly OpcionResponsable[], texto: string, max = 5): OpcionResponsable[] {
+  const palabras = sinTildes(texto).split(/\s+/).filter(Boolean);
+  if (palabras.length === 0) return [];
+  return opciones.filter((o) => palabras.every((p) => sinTildes(o.nombre).includes(p))).slice(0, max);
+}
+
 /** Texto bajo "Usar correlativo" cuando todavía no hay uno asignado. */
 export const AYUDA_USAR_BLOQUEADO = 'Se habilita cuando Metrología asigne el correlativo · el estado se actualiza en tiempo real';
 export const AYUDA_USAR = 'Se coloca como N° de certificado en «Correlativo y certificado».';

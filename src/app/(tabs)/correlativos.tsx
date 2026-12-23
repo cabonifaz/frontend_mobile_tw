@@ -8,6 +8,7 @@ import { asignarCorrelativo, editarCorrelativo, generarReservaJefatura, obtenerC
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
+import { CampoResponsable } from '@/componentes/CampoResponsable';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { Selector } from '@/componentes/Selector';
 import { useConsulta } from '@/hooks/useConsulta';
@@ -34,7 +35,7 @@ import {
 
 /**
  * HU-34 — Correlativos de Metrología (Jefe de Metrología): las solicitudes de los técnicos. KPIs (Pendientes · Asignados hoy · Reservados), los tickets pendientes
- * desplegables (técnico, orden, equipo, tipo de certificado, patrón y resultado) con el CORRELATIVO que el jefe escribe a mano (sin sugerencia) y "Asignar correlativo", que avisa al
+ * desplegables (técnico, orden, equipo, tipo de certificado, patrón y resultado) con el RESPONSABLE (se escribe letra por letra; solo se señala al técnico que envía como sugerencia) y el CORRELATIVO que el jefe escribe a mano (sin sugerencia) y "Asignar correlativo", que avisa al
  * técnico; y la RESERVA PARA TRABAJO SIN CONEXIÓN de cada técnico de Metrología (la reserva diaria se genera al abrir la pantalla). La secuencia CC-####-AAAA es única y la
  * resuelve el back. Se actualiza sola cada ~30 s; asignar exige conexión. Solo el área de Metrología.
  */
@@ -47,6 +48,7 @@ export default function PantallaCorrelativos() {
   const [abierto, setAbierto] = useState<number | null | undefined>(undefined); // undefined = el primer pendiente abierto; null = todos cerrados
   const [editando, setEditando] = useState<number | null>(null);
   const [valor, setValor] = useState('');
+  const [responsableElegido, setResponsableElegido] = useState<Record<number, number | null>>({}); // por ticket
   const [asignando, setAsignando] = useState<number | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
   // Corregir el correlativo y el responsable de un ticket ya asignado y sin usar (antes de emitir el documento)
@@ -82,13 +84,15 @@ export default function PantallaCorrelativos() {
 
   async function asignar(t: TicketJefatura) {
     const escrito = editando === t.idTicket ? valor : '';
-    // El correlativo lo escribe a mano el jefe: la app no sugiere ni genera ninguno
+    // Primero el responsable (se escribe y se elige); el correlativo lo escribe a mano el jefe: la app no sugiere ni genera ninguno
+    const idResp = responsableElegido[t.idTicket];
+    if (!idResp) return setMensaje('Elige el responsable del correlativo.');
     if (!normalizarCorrelativo(escrito)) return setMensaje('Escribe el correlativo.');
     if (!correlativoValido(escrito)) return setMensaje(`El correlativo puede tener hasta ${MAX_CORRELATIVO} caracteres.`);
     setAsignando(t.idTicket);
     setMensaje(null);
     try {
-      const r = await asignarCorrelativo(token, t.idTicket, normalizarCorrelativo(escrito));
+      const r = await asignarCorrelativo(token, t.idTicket, normalizarCorrelativo(escrito), idResp);
       setEditando(null);
       setValor('');
       setToast(toastAsignado(r.datos?.tecnico ?? t.tecnico));
@@ -219,7 +223,15 @@ export default function PantallaCorrelativos() {
 
                         <View style={estilos.sugerido}>
                           <View style={{ flex: 1 }}>
-                            <Text style={estilos.sugeridoEtiqueta}>CORRELATIVO</Text>
+                            <CampoResponsable
+                              key={t.idTicket}
+                              opciones={panel.responsables ?? []}
+                              sugerido={t.idResponsable ? { idUsuario: t.idResponsable, nombre: t.responsable ?? t.tecnico ?? 'Técnico solicitante' } : null}
+                              valor={responsableElegido[t.idTicket] ?? null}
+                              onCambio={(id) => setResponsableElegido((r) => ({ ...r, [t.idTicket]: id }))}
+                              testID="responsable-asignar"
+                            />
+                            <Text style={[estilos.sugeridoEtiqueta, { marginTop: 14 }]}>CORRELATIVO</Text>
                             <TextInput
                               value={editando === t.idTicket ? valor : ''}
                               onChangeText={(x) => {
@@ -231,7 +243,8 @@ export default function PantallaCorrelativos() {
                               autoCapitalize="characters"
                               autoCorrect={false}
                               maxLength={MAX_CORRELATIVO}
-                              style={estilos.sugeridoInput}
+                              editable={!!responsableElegido[t.idTicket]}
+                              style={[estilos.sugeridoInput, !responsableElegido[t.idTicket] && { opacity: 0.5 }]}
                               testID="correlativo-editable"
                             />
                           </View>

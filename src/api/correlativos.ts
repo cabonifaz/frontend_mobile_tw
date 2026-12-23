@@ -298,13 +298,13 @@ export async function generarReservaJefatura(token: string): Promise<ReservaGene
   return (await solicitar<ReservaGenerada>(`${base}/jefatura/reserva`, { token, metodo: 'POST' })).datos ?? { generados: 0, tecnicos: 0 };
 }
 
-/** Asigna el correlativo que el jefe escribió a mano (obligatorio, formato libre, hasta 20 caracteres): el sistema no sugiere ninguno. */
-export async function asignarCorrelativo(token: string, idTicket: number, correlativo: string): Promise<{ mensaje: string; datos: Asignacion | null }> {
-  if (entorno.usarMock) return mock.asignar(idTicket, correlativo);
+/** Asigna el correlativo que el jefe escribió a mano (obligatorio, formato libre, hasta 20 caracteres: el sistema no sugiere ninguno) con el responsable que eligió (obligatorio). */
+export async function asignarCorrelativo(token: string, idTicket: number, correlativo: string, idResponsable: number): Promise<{ mensaje: string; datos: Asignacion | null }> {
+  if (entorno.usarMock) return mock.asignar(idTicket, correlativo, idResponsable);
   const r = await solicitar<Asignacion>(`${base}/jefatura/tickets/${enc(idTicket)}/asignar`, {
     token,
     metodo: 'POST',
-    cuerpo: { correlativo: correlativo.trim() || undefined },
+    cuerpo: { correlativo: correlativo.trim() || undefined, idResponsable },
   });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
@@ -531,16 +531,20 @@ const mock = {
     };
   },
 
-  async asignar(idTicket: number, correlativo: string): Promise<{ mensaje: string; datos: Asignacion | null }> {
+  async asignar(idTicket: number, correlativo: string, idResponsable: number): Promise<{ mensaje: string; datos: Asignacion | null }> {
     await esperar(300);
     const t = demo.tickets.find((x) => x.id === idTicket);
     if (!t) throw new ErrorApi('Ticket no encontrado.', 400, 1);
     if (t.estado !== 'solicitado') throw new ErrorApi(`${t.numero} ya tiene el correlativo ${t.correlativo ?? ''}.`, 400, 1);
+    const resp = RESPONSABLES_DEMO.find((r) => r.idUsuario === idResponsable);
+    if (!resp) throw new ErrorApi('Elige el responsable del correlativo.', 400, 1);
     const cod = correlativo.trim().toUpperCase();
     if (!cod) throw new ErrorApi('Escribe el correlativo.', 400, 1);
     if (cod.length > 20) throw new ErrorApi('El correlativo puede tener hasta 20 caracteres.', 400, 1);
     t.estado = 'asignado';
     t.correlativo = cod;
+    t.idResponsable = resp.idUsuario;
+    t.responsable = resp.nombre;
     t.asignadoEn = ahoraLima();
     t.asignadoPor = 'Ana Torres';
     demo.asignadosHoy += 1;
