@@ -1,6 +1,7 @@
 import { entorno } from '@/config/entorno';
 import { ErrorApi, solicitar } from './cliente';
 import { conRespaldo, type ConRespaldo } from './respaldo';
+import { cuerpoResponsable, type ResponsableElegido } from '@/utilidades/correlativos';
 
 /**
  * HU-14 (Técnico) y HU-34 (Jefe de Metrología) — Correlativos de certificación.
@@ -146,6 +147,8 @@ export interface TicketJefatura {
   /** El metrólogo que sale como responsable en los PDF del cliente (por defecto el técnico solicitante). Las API anteriores no lo envían. */
   idResponsable?: number | null;
   responsable?: string | null;
+  /** El responsable se escribió a mano (texto libre): no es un usuario de la lista. */
+  responsableLibre?: boolean;
 }
 
 export interface ReservaTecnico {
@@ -298,13 +301,13 @@ export async function generarReservaJefatura(token: string): Promise<ReservaGene
   return (await solicitar<ReservaGenerada>(`${base}/jefatura/reserva`, { token, metodo: 'POST' })).datos ?? { generados: 0, tecnicos: 0 };
 }
 
-/** Asigna el correlativo que el jefe escribió a mano (obligatorio, formato libre, hasta 20 caracteres: el sistema no sugiere ninguno) con el responsable que eligió (obligatorio). */
-export async function asignarCorrelativo(token: string, idTicket: number, correlativo: string, idResponsable: number): Promise<{ mensaje: string; datos: Asignacion | null }> {
-  if (entorno.usarMock) return mock.asignar(idTicket, correlativo, idResponsable);
+/** Asigna el correlativo que el jefe escribió a mano (obligatorio, texto libre de hasta 20 caracteres: el sistema no sugiere ninguno) con el responsable (obligatorio): una persona de la lista o un nombre escrito a mano. */
+export async function asignarCorrelativo(token: string, idTicket: number, correlativo: string, responsable: ResponsableElegido): Promise<{ mensaje: string; datos: Asignacion | null }> {
+  if (entorno.usarMock) return mock.asignar(idTicket, correlativo, responsable);
   const r = await solicitar<Asignacion>(`${base}/jefatura/tickets/${enc(idTicket)}/asignar`, {
     token,
     metodo: 'POST',
-    cuerpo: { correlativo: correlativo.trim() || undefined, idResponsable },
+    cuerpo: { correlativo: correlativo.trim() || undefined, ...cuerpoResponsable(responsable) },
   });
   return { mensaje: r.mensaje, datos: r.datos ?? null };
 }
@@ -326,7 +329,7 @@ export interface CorrelativoEditado {
 export async function editarCorrelativo(
   token: string,
   idTicket: number,
-  cambios: { correlativo?: string; idResponsable?: number },
+  cambios: { correlativo?: string; idResponsable?: number; responsable?: string },
 ): Promise<{ mensaje: string; datos: CorrelativoEditado | null }> {
   if (entorno.usarMock) return mock.editar(idTicket, cambios);
   const r = await solicitar<CorrelativoEditado>(`${base}/jefatura/tickets/${enc(idTicket)}`, { token, metodo: 'PUT', cuerpo: cambios });
@@ -375,6 +378,7 @@ interface TicketDemo {
   anticipado?: boolean;
   idResponsable?: number;
   responsable?: string;
+  responsableLibre?: boolean;
 }
 
 const demo = {
@@ -413,7 +417,8 @@ const aJefatura = (t: TicketDemo): TicketJefatura => ({
   idTicket: t.id, numero: t.numero, estado: t.estado, tecnico: t.tecnico, numeroOs: t.numeroOs, equipo: t.equipo, codigoEquipo: t.codigo, capacidad: t.capacidad,
   tipoCertificado: t.tipo, observacion: t.observacion || null, patron: t.patron, resultado: t.resultado, solicitadoEn: t.solicitadoEn, minutos: t.minutos,
   correlativo: t.correlativo, asignadoEn: t.asignadoEn, asignadoPor: t.asignadoPor, anticipado: t.anticipado ?? false,
-  idResponsable: t.idResponsable ?? RESPONSABLES_DEMO.find((r) => r.nombre === t.tecnico)?.idUsuario ?? null, responsable: t.responsable ?? t.tecnico,
+  idResponsable: t.responsableLibre ? null : (t.idResponsable ?? RESPONSABLES_DEMO.find((r) => r.nombre === t.tecnico)?.idUsuario ?? null), responsable: t.responsable ?? t.tecnico,
+  responsableLibre: t.responsableLibre ?? false,
 });
 
 /** Objetivos de la OS demo para "Pedir correlativo anticipado". */
@@ -531,20 +536,22 @@ const mock = {
     };
   },
 
-  async asignar(idTicket: number, correlativo: string, idResponsable: number): Promise<{ mensaje: string; datos: Asignacion | null }> {
+  async asignar(idTicket: number, correlativo: string, responsable: ResponsableElegido): Promise<{ mensaje: string; datos: Asignacion | null }> {
     await esperar(300);
     const t = demo.tickets.find((x) => x.id === idTicket);
     if (!t) throw new ErrorApi('Ticket no encontrado.', 400, 1);
     if (t.estado !== 'solicitado') throw new ErrorApi(`${t.numero} ya tiene el correlativo ${t.correlativo ?? ''}.`, 400, 1);
-    const resp = RESPONSABLES_DEMO.find((r) => r.idUsuario === idResponsable);
-    if (!resp) throw new ErrorApi('Elige el responsable del correlativo.', 400, 1);
+    const resp = responsable.idUsuario ? RESPONSABLES_DEMO.find((r) => r.idUsuario === responsable.idUsuario) : undefined;
+    const libre = resp ? null : responsable.texto.trim();
+    if (!resp && !libre) throw new ErrorApi('Elige o escribe el responsable del correlativo.', 400, 1);
     const cod = correlativo.trim().toUpperCase();
     if (!cod) throw new ErrorApi('Escribe el correlativo.', 400, 1);
     if (cod.length > 20) throw new ErrorApi('El correlativo puede tener hasta 20 caracteres.', 400, 1);
     t.estado = 'asignado';
     t.correlativo = cod;
-    t.idResponsable = resp.idUsuario;
-    t.responsable = resp.nombre;
+    t.idResponsable = resp?.idUsuario;
+    t.responsable = resp?.nombre ?? libre ?? undefined;
+    t.responsableLibre = !resp;
     t.asignadoEn = ahoraLima();
     t.asignadoPor = 'Ana Torres';
     demo.asignadosHoy += 1;
@@ -555,7 +562,7 @@ const mock = {
     };
   },
 
-  async editar(idTicket: number, cambios: { correlativo?: string; idResponsable?: number }): Promise<{ mensaje: string; datos: CorrelativoEditado | null }> {
+  async editar(idTicket: number, cambios: { correlativo?: string; idResponsable?: number; responsable?: string }): Promise<{ mensaje: string; datos: CorrelativoEditado | null }> {
     await esperar(300);
     const t = demo.tickets.find((x) => x.id === idTicket);
     if (!t) throw new ErrorApi('Ticket no encontrado.', 400, 1);
@@ -565,11 +572,17 @@ const mock = {
     if (cod && demo.tickets.some((x) => x.id !== t.id && x.correlativo === cod)) throw new ErrorApi(`El correlativo ${cod} ya está asignado, reservado o usado.`, 400, 1);
     const resp = cambios.idResponsable ? RESPONSABLES_DEMO.find((r) => r.idUsuario === cambios.idResponsable) : undefined;
     if (cambios.idResponsable && !resp) throw new ErrorApi('El responsable debe ser un usuario activo del área de Metrología.', 400, 1);
-    if (!cod && !resp) throw new ErrorApi('No hay cambios que guardar.', 400, 1);
+    const libre = !resp ? cambios.responsable?.trim() : undefined;
+    if (!cod && !resp && !libre) throw new ErrorApi('No hay cambios que guardar.', 400, 1);
     if (cod) t.correlativo = cod;
     if (resp) {
       t.idResponsable = resp.idUsuario;
       t.responsable = resp.nombre;
+      t.responsableLibre = false;
+    } else if (libre) {
+      t.idResponsable = undefined;
+      t.responsable = libre;
+      t.responsableLibre = true;
     }
     return {
       mensaje: 'Correlativo actualizado.',

@@ -111,6 +111,20 @@ export function correlativoValido(texto: string): boolean {
   return normalizarCorrelativo(texto).length <= MAX_CORRELATIVO;
 }
 
+/** Largo máximo del responsable escrito a mano (igual que el servidor). */
+export const MAX_RESPONSABLE = 100;
+
+/** El responsable del correlativo: una persona elegida de la lista (idUsuario) o un nombre escrito a mano (idUsuario null, texto libre). */
+export interface ResponsableElegido {
+  idUsuario: number | null;
+  texto: string;
+}
+
+/** Lo que se envía al servidor: la persona elegida o el texto libre. */
+export function cuerpoResponsable(r: ResponsableElegido): { idResponsable: number } | { responsable: string } {
+  return r.idUsuario ? { idResponsable: r.idUsuario } : { responsable: r.texto.trim().slice(0, MAX_RESPONSABLE) };
+}
+
 export interface OpcionResponsable {
   idUsuario: number;
   nombre: string;

@@ -22,6 +22,8 @@ import {
   equipoCapacidad,
   etiquetaTicket,
   normalizarCorrelativo,
+  MAX_RESPONSABLE,
+  type ResponsableElegido,
   separarTicketsJefatura,
   textoAntiguedad,
   textoAsignado,
@@ -44,13 +46,13 @@ export default function PantallaCorrelativos() {
   const [abierto, setAbierto] = useState<number | null | undefined>(undefined); // undefined = el primer pendiente abierto; null = todos cerrados
   const [editando, setEditando] = useState<number | null>(null);
   const [valor, setValor] = useState('');
-  const [responsableElegido, setResponsableElegido] = useState<Record<number, number | null>>({}); // por ticket
+  const [responsableElegido, setResponsableElegido] = useState<Record<number, ResponsableElegido | null>>({}); // por ticket
   const [asignando, setAsignando] = useState<number | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
   // Corregir el correlativo y el responsable de un ticket ya asignado y sin usar (antes de emitir el documento)
   const [corrigiendo, setCorrigiendo] = useState<number | null>(null);
   const [corrValor, setCorrValor] = useState('');
-  const [corrResp, setCorrResp] = useState<string | null>(null);
+  const [corrResp, setCorrResp] = useState<ResponsableElegido | null>(null);
   const [corrError, setCorrError] = useState<string | null>(null);
   const [corrGuardando, setCorrGuardando] = useState(false);
   const [toast, setToast] = useState<{ titulo: string; detalle: string } | null>(null);
@@ -69,15 +71,15 @@ export default function PantallaCorrelativos() {
 
   async function asignar(t: TicketJefatura) {
     const escrito = editando === t.idTicket ? valor : '';
-    // Primero el responsable (se escribe y se elige); el correlativo lo escribe a mano el jefe: la app no sugiere ni genera ninguno
-    const idResp = responsableElegido[t.idTicket];
-    if (!idResp) return setMensaje('Elige el responsable del correlativo.');
+    // Primero el responsable (cualquier texto, o una persona de la lista); el correlativo lo escribe a mano el jefe: la app no sugiere ni genera ninguno
+    const resp = responsableElegido[t.idTicket];
+    if (!resp?.texto.trim()) return setMensaje('Escribe el responsable del correlativo.');
     if (!normalizarCorrelativo(escrito)) return setMensaje('Escribe el correlativo.');
     if (!correlativoValido(escrito)) return setMensaje(`El correlativo puede tener hasta ${MAX_CORRELATIVO} caracteres.`);
     setAsignando(t.idTicket);
     setMensaje(null);
     try {
-      const r = await asignarCorrelativo(token, t.idTicket, normalizarCorrelativo(escrito), idResp);
+      const r = await asignarCorrelativo(token, t.idTicket, normalizarCorrelativo(escrito), resp);
       setEditando(null);
       setValor('');
       setToast(toastAsignado(r.datos?.tecnico ?? t.tecnico));
@@ -93,18 +95,22 @@ export default function PantallaCorrelativos() {
   function abrirCorreccion(t: TicketJefatura) {
     setCorrigiendo(t.idTicket);
     setCorrValor(t.correlativo ?? '');
-    setCorrResp(t.idResponsable ? String(t.idResponsable) : null);
+    setCorrResp(t.responsable ? { idUsuario: t.responsableLibre ? null : (t.idResponsable ?? null), texto: t.responsable } : null);
     setCorrError(null);
   }
 
   async function guardarCorreccion(t: TicketJefatura) {
     const nuevo = normalizarCorrelativo(corrValor);
     if (!nuevo || nuevo.length > MAX_CORRELATIVO) return setCorrError(nuevo ? `El correlativo puede tener hasta ${MAX_CORRELATIVO} caracteres.` : 'Escribe el correlativo.');
-    const cambios: { correlativo?: string; idResponsable?: number } = {};
+    const cambios: { correlativo?: string; idResponsable?: number; responsable?: string } = {};
     if (nuevo !== (t.correlativo ?? '')) cambios.correlativo = nuevo;
-    if (!corrResp) return setCorrError('Elige el responsable escribiendo su nombre.');
-    if (Number(corrResp) !== (t.idResponsable ?? 0)) cambios.idResponsable = Number(corrResp);
-    if (!cambios.correlativo && !cambios.idResponsable) return setCorrError('No hay cambios que guardar.');
+    if (!corrResp?.texto.trim()) return setCorrError('Escribe el responsable del correlativo.');
+    if (corrResp.idUsuario) {
+      if (corrResp.idUsuario !== (t.idResponsable ?? 0) || t.responsableLibre) cambios.idResponsable = corrResp.idUsuario;
+    } else if (corrResp.texto.trim() !== (t.responsable ?? '').trim()) {
+      cambios.responsable = corrResp.texto.trim().slice(0, MAX_RESPONSABLE);
+    }
+    if (!cambios.correlativo && !cambios.idResponsable && !cambios.responsable) return setCorrError('No hay cambios que guardar.');
     setCorrGuardando(true);
     setCorrError(null);
     try {
@@ -123,7 +129,7 @@ export default function PantallaCorrelativos() {
   const opcionesResponsable = (t: TicketJefatura) => {
     const lista = [...(panel?.responsables ?? [])];
     // El actual siempre se puede elegir, aunque ya no figure entre los técnicos de Metrología
-    if (t.idResponsable && !lista.some((o) => o.idUsuario === t.idResponsable)) lista.unshift({ idUsuario: t.idResponsable, nombre: t.responsable ?? 'Responsable actual' });
+    if (t.idResponsable && !t.responsableLibre && !lista.some((o) => o.idUsuario === t.idResponsable)) lista.unshift({ idUsuario: t.idResponsable, nombre: t.responsable ?? 'Responsable actual' });
     return lista;
   };
 
@@ -213,7 +219,7 @@ export default function PantallaCorrelativos() {
                               opciones={panel.responsables ?? []}
                               sugerido={t.idResponsable ? { idUsuario: t.idResponsable, nombre: t.responsable ?? t.tecnico ?? 'Técnico solicitante' } : null}
                               valor={responsableElegido[t.idTicket] ?? null}
-                              onCambio={(id) => setResponsableElegido((r) => ({ ...r, [t.idTicket]: id }))}
+                              onCambio={(r) => setResponsableElegido((m) => ({ ...m, [t.idTicket]: r }))}
                               testID="responsable-asignar"
                             />
                             <Text style={[estilos.sugeridoEtiqueta, { marginTop: 14 }]}>CORRELATIVO</Text>
@@ -293,8 +299,8 @@ export default function PantallaCorrelativos() {
                         <CampoResponsable
                           key={t.idTicket}
                           opciones={opcionesResponsable(t)}
-                          valor={corrResp ? Number(corrResp) : null}
-                          onCambio={(id) => setCorrResp(id ? String(id) : null)}
+                          valor={corrResp}
+                          onCambio={setCorrResp}
                           textoInicial={t.responsable ?? ''}
                           testID="corregir-responsable"
                         />
