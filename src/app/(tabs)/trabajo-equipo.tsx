@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { cerrarEquipoProvisional } from '@/api/colaTrabajo';
 import { ErrorApi } from '@/api/cliente';
 import { precargarEquipo } from '@/api/descargaDelDia';
+import { sincronizarTodo } from '@/api/sincronizador';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import type { SolicitudCorrelativo } from '@/api/correlativos';
 import type { Evidencias } from '@/api/evidencias';
@@ -62,6 +63,8 @@ export default function PantallaTrabajoEquipo() {
   const [revisando, setRevisando] = useState(false);
   const [verHistorial, setVerHistorial] = useState(false);
   const token = sesion?.token ?? '';
+  const [enviando, setEnviando] = useState(false);
+  const scroll = useRef<ScrollViewInstance>(null);
 
   // HU-18: lo guardado en el teléfono sin enviar; al terminar un envío (`enviadas`) se vuelve a leer del servidor
   const { pendientes, enviadas } = useTrabajoPendiente(usuario?.idUsuario ?? 0, idOs, idOsEquipo);
@@ -150,16 +153,46 @@ export default function PantallaTrabajoEquipo() {
   }
 
   /** HU-16: el servidor valida las 5 etapas y la app muestra el modal que corresponda. */
+  /** Resultado visible del toque: aviso en pantalla (con scroll hasta él) y alerta, para que nunca quede en silencio. */
+  function avisar(tipo: 'error' | 'info', texto: string, titulo = 'Finalizar trabajo') {
+    setMensaje({ tipo, texto });
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
+    Alert.alert(titulo, texto);
+  }
+
   async function abrirCierre() {
     setMensaje(null);
+    if (enviando) return;
+    if (cierreProvisional && !datos?.sinConexion) {
+      // Con señal: el cierre provisional guardado se envía solo; se intenta enviar ahora mismo
+      setEnviando(true);
+      try {
+        const r = await sincronizarTodo(token, idUsuario);
+        void recargar();
+        return avisar('info', r.sinConexion ? 'Sin conexión con el servidor: el cierre provisional sigue guardado y se enviará solo.' : r.avisos.length > 0 ? r.avisos.join(' ') : r.pendientes > 0 ? `Aún quedan ${r.pendientes} registros por enviar; se reintentará solo.` : 'Cierre provisional enviado. Te avisaremos para cerrar el servicio.', 'Cierre provisional');
+      } catch {
+        return avisar('error', 'No se pudo enviar el cierre provisional. Se reintentará solo cuando haya señal.', 'Cierre provisional');
+      } finally {
+        setEnviando(false);
+      }
+    }
     if (cierreProvisional) {
-      return setMensaje({ tipo: 'info', texto: 'El cierre provisional de este equipo ya está guardado en el teléfono: cuando vea señal se enviará el informe a la intranet y te avisaremos para cerrar el servicio.' });
+      return avisar('info', 'El cierre provisional de este equipo ya está guardado en el teléfono: cuando vea señal se enviará el informe a la intranet y te avisaremos para cerrar el servicio.', 'Cierre provisional');
     }
     // Sin señal: cierre PROVISIONAL (el servidor valida el Hard Stop y genera el informe al volver la conexión)
     if (datos?.sinConexion) return void ofrecerCierreProvisional();
     // HU-18: el Hard Stop lo valida el servidor con TODO lo registrado; con señal y trabajo sin enviar se espera a que se envíe
     if (pendientesDeTrabajo.length > 0) {
-      return setMensaje({ tipo: 'info', texto: `Hay ${textoRegistros(pendientesDeTrabajo.length)} guardados en el teléfono; finaliza el equipo cuando se hayan enviado (se envían solos al volver la señal).` });
+      setEnviando(true);
+      try {
+        await sincronizarTodo(token, idUsuario);
+      } catch {
+        // se informa abajo
+      } finally {
+        setEnviando(false);
+      }
+      void recargar();
+      return avisar('info', `Había ${textoRegistros(pendientesDeTrabajo.length)} guardados en el teléfono; se intentó enviarlos ahora. Toca de nuevo «Finalizar trabajo en equipo» en unos segundos. Si sigue igual, abre la etapa marcada «en el teléfono» y revisa el error.`);
     }
     setErrorCierre(null);
     setCierre(null);
@@ -179,7 +212,7 @@ export default function PantallaTrabajoEquipo() {
   async function ofrecerCierreProvisional() {
     const faltan = etapasPorResolver(t?.etapas ?? []);
     if (!t || faltan.length > 0) {
-      return setMensaje({ tipo: 'error', texto: `Sin señal no se puede cerrar el equipo ni de forma provisional: falta completar ${faltan.map((e) => e.nombre).join(', ') || 'el trabajo del equipo'}.` });
+      return avisar('error', `Sin señal no se puede cerrar el equipo ni de forma provisional: falta completar ${faltan.map((e) => e.nombre).join(', ') || 'el trabajo del equipo'}.`, 'Cierre provisional');
     }
     Alert.alert(
       'Cierre provisional',
@@ -194,9 +227,9 @@ export default function PantallaTrabajoEquipo() {
   async function confirmarProvisional() {
     try {
       const r = await cerrarEquipoProvisional({ idUsuario, numeroOs: c?.numeroOs ?? '', equipo: tituloProgreso || 'el equipo', idOs, idOsEquipo });
-      setMensaje({ tipo: 'info', texto: r.mensaje });
+      avisar('info', r.mensaje, 'Cierre provisional');
     } catch (e) {
-      setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo guardar el cierre provisional.' });
+      avisar('error', e instanceof Error ? e.message : 'No se pudo guardar el cierre provisional.', 'Cierre provisional');
     }
   }
 
@@ -244,6 +277,7 @@ export default function PantallaTrabajoEquipo() {
     <SafeAreaView style={estilos.area} edges={['top']}>
       <EncabezadoApp nombre={usuario?.nombre ?? ''} apellido={usuario?.apellido} subtitulo={`${usuario?.nombre ?? ''} · ${cargo}`} />
       <ScrollView
+        ref={scroll}
         contentContainerStyle={[estilos.contenido, { paddingHorizontal: d.margen, maxWidth: d.anchoMaximo }]}
         refreshControl={<RefreshControl refreshing={recargando} onRefresh={() => void recargar()} colors={[colores.primario]} />}
       >
