@@ -74,7 +74,7 @@ export default function PantallaDetalleServicio() {
         obtenerDetalleServicioConRespaldo(token, usuario?.idUsuario ?? 0, idOs).then(
           async (det) => [det, await obtenerChecklistSalidaConRespaldo(token, usuario?.idUsuario ?? 0, idOs)] as const,
         ),
-        obtenerCatalogo(token, 'CARGO_USUARIO'),
+        obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => undefined),
       ]);
       // Traslado en curso: la salida y la ETA vigente (con las demoras ya registradas) salen del contexto de demoras.
       const demoras =

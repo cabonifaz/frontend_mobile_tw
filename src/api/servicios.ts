@@ -318,13 +318,90 @@ export async function obtenerChecklistSalida(token: string, idOs: number, idProg
 /** HU-18: el detalle del servicio (cliente, contactos, equipos, documentos…) también se ve sin conexión con lo último guardado. */
 export async function obtenerDetalleServicioConRespaldo(token: string, idUsuario: number, idOs: number, idProgramacion?: number | null): Promise<DetalleServicio> {
   if (entorno.usarMock) return obtenerDetalleServicio(token, idOs);
-  return (await conRespaldoDeVisita(idUsuario, 'servicio.detalle', idOs, idProgramacion, (v) => obtenerDetalleServicio(token, idOs, v), (d) => d.servicio.idProgramacion)).datos;
+  try {
+    return (await conRespaldoDeVisita(idUsuario, 'servicio.detalle', idOs, idProgramacion, (v) => obtenerDetalleServicio(token, idOs, v), (d) => d.servicio.idProgramacion)).datos;
+  } catch (e) {
+    // Sin señal y sin el detalle descargado: se arma con la fila de la agenda, que sí está en el teléfono (sin contactos, equipos ni documentos)
+    if (e instanceof ErrorApi && e.estadoHttp === 0) {
+      const visita = await resolverVisita(idOs, idProgramacion);
+      const armado = await detalleDesdeAgenda(idUsuario, idOs, visita);
+      if (armado) return armado;
+    }
+    throw e;
+  }
+}
+
+/** El detalle del servicio armado solo con la fila de la agenda guardada en el teléfono. null si la orden no está en la agenda. */
+async function detalleDesdeAgenda(idUsuario: number, idOs: number, idProgramacion: number | null): Promise<DetalleServicio | null> {
+  const agenda = await leerRespaldo<ServicioProgramado[]>(idUsuario, 'servicios.todos').catch(() => null);
+  const filas = (agenda ?? []).filter((x) => x.idOs === idOs);
+  const a = filas.find((x) => (x.idProgramacion ?? null) === idProgramacion) ?? filas[0];
+  if (!a) return null;
+  return {
+    servicio: {
+      idOs,
+      idProgramacion: a.idProgramacion ?? null,
+      numeroOs: a.numeroOs,
+      numeroRq: a.numeroRq,
+      numeroOm: a.numeroOm,
+      cliente: a.cliente,
+      idTipoServicio: 0,
+      tipoServicio: a.tipoServicio ?? null,
+      fechaEjecucion: a.fechaEjecucion,
+      horaInicio: a.horaInicio,
+      horaFin: a.horaFin ?? null,
+      estadoOs: a.estadoOs,
+      sede: a.sede,
+      direccion: null,
+      contactoNombre: null,
+      contactoCargo: null,
+      contactoTelefono: null,
+      responsable: a.responsable,
+      clienteConfirmado: a.clienteConfirmado,
+      estadoSsoma: a.estadoSsoma,
+      objetivosTotal: a.objetivosTotal,
+      notasOperativas: null,
+    },
+    alertas: [],
+    riesgos: [],
+    repuestos: [],
+    historial: [],
+    documentos: [],
+  };
 }
 
 /** HU-18: el checklist de pre-salida (los formatos del servicio) también se ve sin conexión con lo último guardado; marcarlo sí exige conexión. */
 export async function obtenerChecklistSalidaConRespaldo(token: string, idUsuario: number, idOs: number, idProgramacion?: number | null): Promise<ChecklistSalida> {
   if (entorno.usarMock) return obtenerChecklistSalida(token, idOs);
-  return (await conRespaldoDeVisita(idUsuario, 'servicio.checklist', idOs, idProgramacion, (v) => obtenerChecklistSalida(token, idOs, v), () => null)).datos;
+  try {
+    return (await conRespaldoDeVisita(idUsuario, 'servicio.checklist', idOs, idProgramacion, (v) => obtenerChecklistSalida(token, idOs, v), () => null)).datos;
+  } catch (e) {
+    // Sin señal y sin el checklist descargado: se muestra vacío (la salida se valida con señal o con lo ya guardado)
+    if (e instanceof ErrorApi && e.estadoHttp === 0) {
+      const agenda = await leerRespaldo<ServicioProgramado[]>(idUsuario, 'servicios.todos').catch(() => null);
+      const a = (agenda ?? []).find((x) => x.idOs === idOs);
+      if (a) {
+        return {
+          idOs,
+          numeroOs: a.numeroOs,
+          cliente: a.cliente,
+          fechaEjecucion: a.fechaEjecucion,
+          horaInicio: a.horaInicio,
+          tecnico: null,
+          estadoOs: a.estadoOs,
+          items: [],
+          faltantes: [],
+          puedeIniciar: false,
+          saleConVistoBueno: false,
+          puedeSolicitarAutorizacion: false,
+          trasladoIniciado: a.estadoOs !== 'programada' && a.estadoOs !== 'reprogramada',
+          autorizacion: null,
+          areaAutoriza: null,
+        };
+      }
+    }
+    throw e;
+  }
 }
 
 export async function marcarItemChecklist(
