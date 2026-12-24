@@ -369,7 +369,12 @@ async function asegurarCertificado(token: string, p: TrabajoPendiente): Promise<
   const s = await obtenerSolicitud(token, p.idOs, p.idOsEquipo);
   if (s.cabecera.numeroCertificado) return;
   if (s.asignado) {
-    await guardarCertificado(token, p.idOs, p.idOsEquipo, s.asignado.correlativo);
+    // Si es el correlativo ANTICIPADO, el servidor lo aplica solo al generar el informe: una regla de negocio aquí (p. ej. ensayos aún sin enviar) no frena el cierre
+    try {
+      await guardarCertificado(token, p.idOs, p.idOsEquipo, s.asignado.correlativo);
+    } catch (e) {
+      if (!(e instanceof ErrorApi) || e.idTipoMensaje !== 1) throw e;
+    }
     return;
   }
   if (s.cabecera.ticketAbiertoId) {
