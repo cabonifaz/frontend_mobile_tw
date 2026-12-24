@@ -288,8 +288,8 @@ export function MonitorCampo() {
     const estadoApp = AppState.addEventListener('change', (e) => {
       if (e === 'active') descargar();
     });
-    // Con la app abierta se revisa cada 15 min si la agenda cambió (una orden nueva o reprogramada se descarga sola)
-    const revision = setInterval(descargar, 15 * 60_000);
+    // Con la app abierta se revisa cada 3 min si toca (la descarga decide: 5 min si quedó algo sin bajar, 15 min si todo bajó); una orden nueva o reprogramada se descarga sola
+    const revision = setInterval(descargar, 3 * 60_000);
     let estabaEnLinea = leerEstadoConexion().enLinea;
     const bajaConexion = suscribirConexion(() => {
       const enLinea = leerEstadoConexion().enLinea;

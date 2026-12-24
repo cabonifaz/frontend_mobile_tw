@@ -12,7 +12,7 @@ import { obtenerJornadaConRespaldo } from './jornada';
 import { obtenerResumenMenu } from './menu';
 import { obtenerBiblioteca, sincronizarProcedimientos } from './procedimientos';
 import { conRespaldo, leerRespaldo } from './respaldo';
-import { obtenerDemorasConRespaldo, obtenerLlegadaConRespaldo, obtenerObjetivosConRespaldo, obtenerOpcionesEquipoNuevoConRespaldo, type Objetivos } from './ruta';
+import { obtenerDemorasConRespaldo, obtenerLlegadaConRespaldo, obtenerObjetivosConRespaldo, obtenerOpcionesEquipoNuevoConRespaldo } from './ruta';
 import { obtenerChecklistSalidaConRespaldo, obtenerDetalleServicioConRespaldo, obtenerServiciosProgramadosConRespaldo, type ServicioProgramado } from './servicios';
 import { obtenerTrabajoEquipoConRespaldo } from './trabajo';
 import { fechaLimaHoy } from '@/utilidades/agenda';
@@ -48,8 +48,12 @@ export interface MarcadorDescarga {
 const CLAVE_MARCADOR = 'descargaDelDia';
 export const TOPE_ORDENES = 12;
 export const TOPE_EQUIPOS = 24;
-const PARALELO = 3;
-const REINTENTO_OMITIDOS_MS = 15 * 60_000;
+const PARALELO = 4;
+/** Las primeras órdenes de la agenda (las que se atienden antes) se bajan completas antes que las demás. */
+const ORDENES_PRIORITARIAS = 2;
+/** Si quedaron datos sin bajar, se reintenta pronto; si todo bajó, solo se revisa si la agenda cambió. */
+const REINTENTO_OMITIDOS_MS = 5 * 60_000;
+const REVISION_AGENDA_MS = 15 * 60_000;
 /** La OS se descarga si es de hoy, de los próximos días o ya está en curso. */
 const ESTADOS_EN_CURSO = ['en_ruta', 'en_ejecucion', 'pausada'];
 /** Cuántos días hacia adelante se descargan las órdenes programadas. */
@@ -103,7 +107,7 @@ export function ordenesDelDia(servicios: readonly ServicioProgramado[], hoy: str
  */
 export function debeDescargar(marcador: MarcadorDescarga | null, hoy: string, ahora: number = Date.now()): boolean {
   if (!marcador || marcador.fecha !== hoy) return true;
-  return ahora - marcador.terminoEn >= REINTENTO_OMITIDOS_MS;
+  return ahora - marcador.terminoEn >= (marcador.omitidos > 0 ? REINTENTO_OMITIDOS_MS : REVISION_AGENDA_MS);
 }
 
 /**
@@ -122,6 +126,35 @@ export async function precargarEquipo(token: string, idUsuario: number, idOs: nu
     () => obtenerFirmasConRespaldo(token, idUsuario, idOs),
   ];
   await Promise.all(pedidos.map((p) => p().catch(() => undefined)));
+}
+
+/** Lo de UN equipo para trabajar sin señal, todo a la vez; los ensayos al final (el servidor solo los entrega con variables guardadas, por eso no cuentan como omitidos). */
+async function bajarEquipo(token: string, idUsuario: number, idOs: number, idOsEquipo: number, intentar: <T>(pedir: () => Promise<T>, contarOmitido?: boolean) => Promise<T | null>): Promise<void> {
+  await Promise.all([
+    intentar(() => obtenerTrabajoEquipoConRespaldo(token, idUsuario, idOs, idOsEquipo, true)),
+    intentar(() => obtenerCabeceraInformeConRespaldo(token, idUsuario, idOs, idOsEquipo, true)),
+    intentar(() => obtenerEvidenciasConRespaldo(token, idUsuario, idOs, idOsEquipo, true)),
+    intentar(() => obtenerSolicitudConRespaldo(token, idUsuario, idOs, idOsEquipo)),
+  ]);
+  await intentar(() => obtenerEnsayosConRespaldo(token, idUsuario, idOs, idOsEquipo), false);
+}
+
+/**
+ * Con señal, al abrir una orden: asegura que sus objetivos y TODOS sus equipos queden guardados (trabajo, cabecera, fotos, ensayos, correlativo) aunque la descarga del día
+ * no haya llegado a ella. Nunca lanza error. Sin señal no hace nada.
+ */
+export async function precargarOrden(token: string, idUsuario: number, idOs: number, idProgramacion: number | null = null): Promise<void> {
+  if (entorno.usarMock || Platform.OS === 'web' || !token || !idUsuario || !leerEstadoConexion().enLinea) return;
+  const intentar = async <T,>(pedir: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await pedir();
+    } catch {
+      return null;
+    }
+  };
+  const obj = await intentar(async () => (await obtenerObjetivosConRespaldo(token, idUsuario, idOs, true, idProgramacion)).datos);
+  const equipos = (obj?.equipos ?? []).filter((e) => !e.bloqueado).slice(0, TOPE_EQUIPOS);
+  await enLotes(equipos, PARALELO, (e) => bajarEquipo(token, idUsuario, idOs, e.idOsEquipo, intentar));
 }
 
 async function enLotes<T>(items: readonly T[], tamano: number, trabajo: (item: T) => Promise<void>): Promise<void> {
@@ -175,46 +208,46 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
       return null;
     }
 
-    // 2 · Datos generales del técnico
-    await intentar(() => obtenerCatalogo(token, 'CARGO_USUARIO'));
-    await intentar(() => obtenerCatalogo(token, 'AREA_USUARIO'));
-    await intentar(() => obtenerJornadaConRespaldo(token, idUsuario));
-    await intentar(() => conRespaldo(idUsuario, 'menu.resumen', () => obtenerResumenMenu(token)));
-    await intentar(() => obtenerTicketsConRespaldo(token, idUsuario, 'todos'));
-    await intentar(async () => {
-      const b = await obtenerBiblioteca(token, idUsuario);
-      if (!b.sinConexion) await sincronizarProcedimientos(token, b.datos);
-    });
+    // 2 · Datos generales del técnico (todo a la vez: es lo más rápido y no depende entre sí)
+    await Promise.all([
+      intentar(() => obtenerCatalogo(token, 'CARGO_USUARIO')),
+      intentar(() => obtenerCatalogo(token, 'AREA_USUARIO')),
+      intentar(() => obtenerJornadaConRespaldo(token, idUsuario)),
+      intentar(() => conRespaldo(idUsuario, 'menu.resumen', () => obtenerResumenMenu(token))),
+      intentar(() => obtenerTicketsConRespaldo(token, idUsuario, 'todos')),
+      intentar(async () => {
+        const b = await obtenerBiblioteca(token, idUsuario);
+        if (!b.sinConexion) await sincronizarProcedimientos(token, b.datos);
+      }),
+    ]);
 
-    // 3 · Cada orden de hoy o en curso: detalle y checklist (formatos, contactos), llegada, demoras y objetivos
+    // 3 y 4 · Orden por orden (las PRIMERAS, que son las que el técnico atenderá antes, quedan completas primero): su detalle, checklist, llegada, demoras y objetivos,
+    // y enseguida el trabajo, ensayos, cabecera del informe, evidencias y correlativo de cada uno de sus equipos.
     // Con programación parcial la agenda trae una fila por visita: cada una se pide con su idProgramacion (sin tocar la visita que el técnico tiene abierta)
-    const objetivosPorOrden = new Map<ServicioProgramado, Objetivos>();
-    await enLotes(ordenes, PARALELO, async (o) => {
-      const visita = o.idProgramacion ?? null;
-      await intentar(() => obtenerDetalleServicioConRespaldo(token, idUsuario, o.idOs, visita));
-      await intentar(() => obtenerChecklistSalidaConRespaldo(token, idUsuario, o.idOs, visita));
-      await intentar(() => obtenerLlegadaConRespaldo(token, idUsuario, o.idOs, visita));
-      await intentar(() => obtenerDemorasConRespaldo(token, idUsuario, o.idOs, visita));
-      await intentar(() => obtenerOpcionesEquipoNuevoConRespaldo(token, idUsuario, o.idOs));
-      const obj = await intentar(async () => (await obtenerObjetivosConRespaldo(token, idUsuario, o.idOs, true, visita)).datos);
-      if (obj) objetivosPorOrden.set(o, obj);
-    });
-
-    // 4 · Cada equipo de esas órdenes (hasta el tope): trabajo, ensayos, cabecera del informe, evidencias y correlativo reservado
     const equipos: { idOs: number; idOsEquipo: number }[] = [];
-    for (const o of ordenes) {
-      for (const eq of objetivosPorOrden.get(o)?.equipos ?? []) {
-        if (equipos.length < TOPE_EQUIPOS && !eq.bloqueado && !equipos.some((x) => x.idOsEquipo === eq.idOsEquipo)) equipos.push({ idOs: o.idOs, idOsEquipo: eq.idOsEquipo });
+    const bajarOrden = async (o: ServicioProgramado) => {
+      const visita = o.idProgramacion ?? null;
+      const [, , , , , obj] = await Promise.all([
+        intentar(() => obtenerDetalleServicioConRespaldo(token, idUsuario, o.idOs, visita)),
+        intentar(() => obtenerChecklistSalidaConRespaldo(token, idUsuario, o.idOs, visita)),
+        intentar(() => obtenerLlegadaConRespaldo(token, idUsuario, o.idOs, visita)),
+        intentar(() => obtenerDemorasConRespaldo(token, idUsuario, o.idOs, visita)),
+        intentar(() => obtenerOpcionesEquipoNuevoConRespaldo(token, idUsuario, o.idOs)),
+        intentar(async () => (await obtenerObjetivosConRespaldo(token, idUsuario, o.idOs, true, visita)).datos),
+      ]);
+      const propios: { idOs: number; idOsEquipo: number }[] = [];
+      for (const eq of obj?.equipos ?? []) {
+        if (equipos.length < TOPE_EQUIPOS && !eq.bloqueado && !equipos.some((x) => x.idOsEquipo === eq.idOsEquipo)) {
+          const nuevo = { idOs: o.idOs, idOsEquipo: eq.idOsEquipo };
+          equipos.push(nuevo);
+          propios.push(nuevo);
+        }
       }
-    }
-    await enLotes(equipos, PARALELO, async (e) => {
-      await intentar(() => obtenerTrabajoEquipoConRespaldo(token, idUsuario, e.idOs, e.idOsEquipo, true));
-      await intentar(() => obtenerCabeceraInformeConRespaldo(token, idUsuario, e.idOs, e.idOsEquipo, true));
-      await intentar(() => obtenerEvidenciasConRespaldo(token, idUsuario, e.idOs, e.idOsEquipo, true));
-      await intentar(() => obtenerSolicitudConRespaldo(token, idUsuario, e.idOs, e.idOsEquipo));
-      // Los ensayos solo los entrega el servidor con las variables ambientales guardadas: si no están, la app arma la hoja con la cabecera (no cuenta como dato omitido)
-      await intentar(() => obtenerEnsayosConRespaldo(token, idUsuario, e.idOs, e.idOsEquipo), false);
-    });
+      await enLotes(propios, PARALELO, (e) => bajarEquipo(token, idUsuario, e.idOs, e.idOsEquipo, intentar));
+    };
+    const prioritarias = ordenes.slice(0, ORDENES_PRIORITARIAS);
+    await enLotes(prioritarias, PARALELO, bajarOrden);
+    await enLotes(ordenes.slice(ORDENES_PRIORITARIAS), PARALELO, bajarOrden);
 
     // Se perdió la señal a la mitad: no se marca el día como descargado, se vuelve a intentar
     // (con lo guardado de antes, una consulta sin señal no lanza error: por eso también se mira el estado global de la conexión)

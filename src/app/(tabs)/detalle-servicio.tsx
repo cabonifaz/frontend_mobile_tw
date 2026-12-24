@@ -1,10 +1,11 @@
-import { useCallback, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
+import { precargarOrden } from '@/api/descargaDelDia';
 import { obtenerDemorasConRespaldo } from '@/api/ruta';
 import {
   marcarItemChecklist,
@@ -85,6 +86,13 @@ export default function PantallaDetalleServicio() {
     },
     `${params.id ?? ''}|${params.v ?? ''}`,
   );
+
+  // Con señal, al abrir la orden se asegura que sus objetivos y equipos queden guardados para trabajar sin señal (aunque la descarga del día no haya llegado a ella)
+  const visitaAbierta = datos?.detalle.servicio.idProgramacion ?? null;
+  const detalleCargado = !!datos;
+  useEffect(() => {
+    if (detalleCargado && idValido && sesion?.token) void precargarOrden(sesion.token, usuario?.idUsuario ?? 0, idOs, visitaAbierta);
+  }, [detalleCargado, idValido, idOs, visitaAbierta, sesion?.token, usuario?.idUsuario]);
 
   // Al volver del checklist se relee (para ver lo que se confirmó allá).
   const primeraVez = useRef(true);
