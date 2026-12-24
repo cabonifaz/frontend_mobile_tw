@@ -1,7 +1,8 @@
-import { solicitar, type EnvioDiferido } from './cliente';
+import { ErrorApi, solicitar, type EnvioDiferido } from './cliente';
 import { equipoEnEjecucionLocal } from './estadoLocal';
 import { entorno } from '@/config/entorno';
-import { conRespaldo, type ConRespaldo } from './respaldo';
+import { conRespaldo, leerRespaldo, type ConRespaldo } from './respaldo';
+import type { Objetivos } from './ruta';
 
 /**
  * HU-08 y HU-09 — Trabajo en el equipo y variables ambientales.
@@ -89,7 +90,17 @@ export async function obtenerTrabajoEquipo(token: string, idOs: number, idOsEqui
 /** Igual que `obtenerTrabajoEquipo`, pero sin conexión muestra lo último guardado en el teléfono (guardar las variables sí exige conexión). */
 export async function obtenerTrabajoEquipoConRespaldo(token: string, idUsuario: number, idOs: number, idOsEquipo: number, previo = false): Promise<ConRespaldo<TrabajoEquipo>> {
   if (entorno.usarMock) return { datos: await mockTrabajo.obtener(idOs, idOsEquipo), sinConexion: false, guardadoEn: new Date() };
-  const r = await conRespaldo(idUsuario, `trabajo.${idOs}.${idOsEquipo}`, () => obtenerTrabajoEquipo(token, idOs, idOsEquipo, previo));
+  let r: ConRespaldo<TrabajoEquipo>;
+  try {
+    r = await conRespaldo(idUsuario, `trabajo.${idOs}.${idOsEquipo}`, () => obtenerTrabajoEquipo(token, idOs, idOsEquipo, previo));
+  } catch (e) {
+    // Sin señal y sin el trabajo descargado: se arma con la lista de objetivos que sí está en el teléfono (las etapas salen sin avance; lo guardado sin enviar se les suma)
+    if (e instanceof ErrorApi && e.estadoHttp === 0) {
+      const armado = await trabajoDesdeObjetivos(idUsuario, idOs, idOsEquipo);
+      if (armado) return { datos: armado, sinConexion: true, guardadoEn: new Date() };
+    }
+    throw e;
+  }
   // Sin señal, lo descargado antes de iniciar el equipo se muestra con el inicio guardado en el teléfono (se puede registrar)
   if (r.sinConexion && !r.datos.cabecera.puedeRegistrar && (await equipoEnEjecucionLocal(idUsuario, idOs, idOsEquipo))) {
     return { ...r, datos: { ...r.datos, cabecera: { ...r.datos.cabecera, estado: 'en_ejecucion', puedeRegistrar: true } } };
@@ -161,3 +172,47 @@ const mockTrabajo = {
     return { mensaje: 'Variables ambientales guardadas. Ya puedes continuar con Ensayos y Calibración.', trabajo: trabajoDemo(idOs, idOsEquipo) };
   },
 };
+
+/** El trabajo del equipo armado solo con lo que el teléfono tiene de la OS (lista de objetivos): las 5 etapas sin avance. null si el equipo no está en esa lista. */
+export async function trabajoDesdeObjetivos(idUsuario: number, idOs: number, idOsEquipo: number): Promise<TrabajoEquipo | null> {
+  const objetivos = await leerRespaldo<Objetivos>(idUsuario, `objetivos.${idOs}`).catch(() => null);
+  const e = objetivos?.equipos.find((q) => q.idOsEquipo === idOsEquipo);
+  if (!objetivos || !e) return null;
+  const enEjecucion = e.estado === 'en_ejecucion' || (await equipoEnEjecucionLocal(idUsuario, idOs, idOsEquipo));
+  const etapa = (orden: number, codigo: CodigoEtapa, nombre: string, estado: EstadoEtapa, detalle: string): EtapaTrabajo => ({ orden, codigo, nombre, estado, detalle, disponible: true });
+  return {
+    cabecera: {
+      idOs,
+      numeroOs: objetivos.resumen.numeroOs,
+      cliente: objetivos.resumen.cliente,
+      tipoOrden: 'OS',
+      numeroRq: null,
+      servicioSigla: e.tipoCorto,
+      servicio: e.tipoIntervencion,
+      idOsEquipo,
+      nombre: e.nombre,
+      numeroSerie: e.numeroSerie,
+      codigoCliente: e.codigoCliente,
+      codigoTw: e.codigoTw,
+      marca: e.marca,
+      modelo: e.modelo,
+      ubicacion: e.ubicacion,
+      estado: enEjecucion ? 'en_ejecucion' : e.estado,
+      tiempoEstimadoMin: e.tiempoEstimadoMin,
+      tiempoRealMin: e.tiempoRealMin,
+      iniciadoEn: e.iniciadoEn,
+      puedeRegistrar: enEjecucion,
+      etapasConformes: 0,
+      etapasTotal: 5,
+      puedeFinalizar: false,
+    },
+    variables: null,
+    etapas: [
+      etapa(1, 'variables', 'Variables ambientales', 'pendiente', 'Temperatura, humedad y procedencia'),
+      etapa(2, 'fotos', 'Registro fotográfico', 'pendiente', 'Fotos del equipo y del informe a mano'),
+      etapa(3, 'ensayos', 'Ensayos y Calibración', 'bloqueado', 'Se habilita al guardar las variables ambientales'),
+      etapa(4, 'cabecera', 'Cabecera del informe', 'pendiente', 'Datos · Detalle Serv. · Observación y pruebas'),
+      etapa(5, 'correlativo', 'Correlativo y certificado', 'bloqueado', 'Se habilita al finalizar los ensayos'),
+    ],
+  };
+}
