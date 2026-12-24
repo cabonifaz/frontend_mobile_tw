@@ -9,6 +9,7 @@ import { Aviso } from '@/componentes/Aviso';
 import { CamaraApp } from '@/componentes/CamaraApp';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { useConsulta } from '@/hooks/useConsulta';
+import { esClaveProvisional } from '@/utilidades/clavesProvisionales';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
@@ -27,7 +28,7 @@ export default function PantallaConstanciaFormatoFisico() {
   const params = useLocalSearchParams<{ id?: string; clave?: string }>();
   const idOs = Number(params.id);
   // Una clave por informe: si se marcaron varios, la misma foto se guarda en cada uno
-  const claves = (params.clave ?? '').split(',').filter((c) => /^[0-9a-f]{32}$/.test(c));
+  const claves = (params.clave ?? '').split(',').filter((c) => /^[0-9a-f]{32}$/.test(c) || esClaveProvisional(c));
   const clave = claves.length > 0;
   const valido = Number.isInteger(idOs) && idOs > 0;
   const [camara, setCamara] = useState(false);

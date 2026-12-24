@@ -13,6 +13,7 @@ import { obtenerJornadaConRespaldo } from '@/api/jornada';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
+import { BotonEnviarAhora } from '@/componentes/BotonEnviarAhora';
 import { CierreAnticipado } from '@/componentes/CierreAnticipado';
 import { ReprogramarPendientes } from '@/componentes/ReprogramarPendientes';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
@@ -199,8 +200,9 @@ export default function PantallaConstancia() {
         {cargando ? (
           <ActivityIndicator color={colores.primario} style={{ marginTop: 40 }} />
         ) : sinEnviar > 0 ? (
-          <View testID="constancia-bloqueada">
+          <View testID="constancia-bloqueada" style={{ gap: 12 }}>
             <Aviso mensaje={`La constancia se habilita cuando todo se envíe a la intranet. Aún hay ${sinEnviar === 1 ? '1 registro guardado' : `${sinEnviar} registros guardados`} en el teléfono (trabajo, fotos o firmas); se envían solos cuando vuelva la señal.`} />
+            <BotonEnviarAhora token={token} idUsuario={idUsuario} onTerminado={() => { void registrosSinEnviarDeOs(idUsuario, idOs).then(setSinEnviar); void recargar(); }} />
           </View>
         ) : error || !k || !c ? (
           <Aviso tipo="error" mensaje={error ?? 'No se encontró el servicio.'} />

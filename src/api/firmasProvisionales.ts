@@ -14,13 +14,14 @@ import { claveProvisional } from '@/utilidades/clavesProvisionales';
  * Con el cierre provisional guardado en el teléfono el informe todavía no existe en el servidor, pero el cliente puede firmarlo ya. Ese informe se muestra en la lista de
  * firmas con la clave `prov-<idOsEquipo>` (el servidor no la conoce) y el responsable de la cabecera. La firma queda en la cola de firmas; al volver la señal se envía el
  * cierre, se genera el informe, la cola busca la clave real de ese equipo y recién entonces manda la firma (`colaFirmas.ts`).
- * Solo se puede firmar en el dispositivo o dejar «cliente ausente»: link, QR y formato físico exigen conexión.
+ * Se puede firmar en el dispositivo, dejar «cliente ausente» o fotografiar el formato físico; link y QR exigen conexión.
  */
 
 /** Lo que de este informe ya se firmó en el teléfono (sin enviar), como lo mostraría el servidor. */
 function firmaEnTelefono(pendientes: FirmaPendiente[], clave: string): Pick<ResponsableFirma, 'firma' | 'modo' | 'firmadoEn' | 'trazos' | 'motivo'> | null {
-  const p = pendientes.find((x) => x.tipo === 'responsable' && x.clave === clave);
+  const p = pendientes.find((x) => (x.tipo === 'responsable' || x.tipo === 'responsable_fisico') && x.clave === clave);
   if (!p) return null;
+  if (p.tipo === 'responsable_fisico') return { firma: 'firmado', modo: 'fisico', firmadoEn: null, trazos: null, motivo: null };
   const f = (p.cuerpo as { firma: { modo: 'dispositivo' | 'ausente'; trazos?: [number, number][][]; motivo?: string } }).firma;
   if (f.modo === 'ausente') return { firma: 'ausente', modo: 'ausente', firmadoEn: null, trazos: null, motivo: f.motivo ?? null };
   return { firma: 'firmado', modo: 'dispositivo', firmadoEn: null, trazos: f.trazos ? { trazos: f.trazos } : null, motivo: null };

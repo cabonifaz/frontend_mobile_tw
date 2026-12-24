@@ -63,7 +63,7 @@ export default function PantallaFirma() {
   const claveActual = r?.clave ?? '';
   /** El link o QR es de un solo informe. */
   const variosInformes = (r?.claves.length ?? 0) > 1;
-  /** Informe provisional (cierre guardado sin señal): solo firma en el dispositivo o cliente ausente; link, QR y formato físico exigen conexión. */
+  /** Informe provisional (cierre guardado sin señal): firma en el dispositivo, cliente ausente o formato físico (foto); link y QR exigen conexión. */
   const provisional = !!r && r.claves.some(esClaveProvisional);
   const cliente = datos?.firmas.cabecera.cliente;
   const previa = r && editar && r.firma === 'firmado' ? r.trazos : null;
@@ -213,7 +213,7 @@ export default function PantallaFirma() {
               <Opcion texto="Enviar link" onPress={() => void pedirEnlace('link')} deshabilitada={variosInformes || provisional} testID="enviar-link" />
               <Opcion texto="Generar QR" onPress={() => void pedirEnlace('qr')} deshabilitada={variosInformes || provisional} testID="generar-qr" />
               <Opcion texto="Cliente ausente" onPress={() => setAusente(true)} testID="cliente-ausente" />
-              <Opcion texto="Formato físico" deshabilitada={provisional} onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs), clave: r.claves.join(',') } })} testID="formato-fisico" />
+              <Opcion texto="Formato físico" onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs), clave: r.claves.join(',') } })} testID="formato-fisico" />
             </View>
             {variosInformes && <Text style={estilos.proximamente}>Link y QR firman un informe por vez: marca uno solo para usarlos.</Text>}
             {firmoPorEnlace ? (

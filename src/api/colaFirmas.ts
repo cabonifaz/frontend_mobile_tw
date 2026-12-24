@@ -314,7 +314,7 @@ async function enviar(token: string, p: FirmaPendiente): Promise<void> {
       await firmarResponsable(token, p.idOs, await claveReal(token, p), (p.cuerpo as { firma: NuevaFirmaResponsable }).firma);
       return;
     case 'responsable_fisico':
-      await firmarResponsableFisico(token, p.idOs, p.clave ?? '', p.cuerpo as { fotoUri: string; nombre: string });
+      await firmarResponsableFisico(token, p.idOs, await claveReal(token, p), p.cuerpo as { fotoUri: string; nombre: string });
       return;
     case 'constancia':
       await firmarConstancia(token, p.idOs, p.cuerpo as { trazos: Trazos; nombre: string });

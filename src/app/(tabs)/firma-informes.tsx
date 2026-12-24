@@ -8,6 +8,7 @@ import { ErrorApi } from '@/api/cliente';
 import { type InformeFirma } from '@/api/firmas';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
+import { BotonEnviarAhora } from '@/componentes/BotonEnviarAhora';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista } from '@/componentes/LienzoFirma';
 import { firmasPendientesDeOs, type FirmaPendiente } from '@/api/colaFirmas';
@@ -176,6 +177,17 @@ export default function PantallaFirmaInformes() {
                   <Text style={{ fontWeight: '800' }}>La constancia se habilita cuando todo se envíe a la intranet.</Text> Aún hay {sinEnviar === 1 ? '1 registro guardado' : `${sinEnviar} registros guardados`} en el teléfono; se envían solos al volver la señal.
                 </Text>
               </View>
+            )}
+            {sinEnviar > 0 && (
+              <BotonEnviarAhora
+                token={sesion?.token ?? ''}
+                idUsuario={idUsuarioActual}
+                onTerminado={() => {
+                  void recargar();
+                  void registrosSinEnviarDeOs(idUsuarioActual, idOs).then(setSinEnviar);
+                  void firmasPendientesDeOs(idUsuarioActual, idOs).then(setPorEnviar);
+                }}
+              />
             )}
 
             {c.completos > 0 && sinEnviar === 0 && (
