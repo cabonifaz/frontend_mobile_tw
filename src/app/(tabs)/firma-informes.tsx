@@ -5,13 +5,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
-import { obtenerFirmasConRespaldo, type InformeFirma } from '@/api/firmas';
+import { type InformeFirma } from '@/api/firmas';
 import { horaRespaldo } from '@/api/respaldo';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista } from '@/componentes/LienzoFirma';
 import { firmasPendientesDeOs, type FirmaPendiente } from '@/api/colaFirmas';
-import { conInformesProvisionales, registrosSinEnviarDeOs } from '@/api/firmasProvisionales';
+import { obtenerFirmasParaFirmar, registrosSinEnviarDeOs } from '@/api/firmasProvisionales';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
@@ -39,10 +39,10 @@ export default function PantallaFirmaInformes() {
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (token) => {
     if (!valido) throw new ErrorApi('Servicio no válido.', 400, 1);
     const [r, cargos] = await Promise.all([
-      obtenerFirmasConRespaldo(token, usuario?.idUsuario ?? 0, idOs),
+      obtenerFirmasParaFirmar(token, usuario?.idUsuario ?? 0, idOs),
       obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => undefined),
     ]);
-    return { firmas: await conInformesProvisionales(usuario?.idUsuario ?? 0, idOs, r.datos), sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, leidoEn: Date.now() };
+    return { firmas: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, leidoEn: Date.now() };
   }, String(idOs));
   useRefrescoAutomatico(recargar, 30);
 

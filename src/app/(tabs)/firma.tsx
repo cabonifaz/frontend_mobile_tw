@@ -6,8 +6,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
 import { firmarResponsableOEncolar } from '@/api/colaFirmas';
-import { conInformesProvisionales } from '@/api/firmasProvisionales';
-import { obtenerEnlaceFirma, obtenerFirmasConRespaldo, type EnlaceFirma, type ResponsableFirma, type Trazos } from '@/api/firmas';
+import { obtenerFirmasParaFirmar } from '@/api/firmasProvisionales';
+import { obtenerEnlaceFirma, type EnlaceFirma, type ResponsableFirma, type Trazos } from '@/api/firmas';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista, LienzoFirma } from '@/componentes/LienzoFirma';
@@ -52,7 +52,7 @@ export default function PantallaFirma() {
 
   const { datos, cargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('No hay responsables para firmar.', 400, 1);
-    const [firmas, cargos] = await Promise.all([obtenerFirmasConRespaldo(tk, usuario?.idUsuario ?? 0, idOs).then((x) => conInformesProvisionales(usuario?.idUsuario ?? 0, idOs, x.datos)), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
+    const [firmas, cargos] = await Promise.all([obtenerFirmasParaFirmar(tk, usuario?.idUsuario ?? 0, idOs).then((x) => x.datos), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
     return { firmas, cargos };
   }, `${idOs}|${params.claves ?? ''}`);
   const datosOs = { idUsuario: usuario?.idUsuario ?? 0, idOs, numeroOs: datos?.firmas.cabecera.numeroOs ?? '' };

@@ -1,3 +1,4 @@
+import { obtenerFirmasConRespaldo } from './firmas';
 import { Platform } from 'react-native';
 import { entorno } from '@/config/entorno';
 import { leerEstadoConexion } from '@/conexion/estadoConexion';
@@ -117,6 +118,8 @@ export async function precargarEquipo(token: string, idUsuario: number, idOs: nu
     () => obtenerEvidenciasConRespaldo(token, idUsuario, idOs, idOsEquipo, true),
     () => obtenerEnsayosConRespaldo(token, idUsuario, idOs, idOsEquipo),
     () => obtenerSolicitudConRespaldo(token, idUsuario, idOs, idOsEquipo),
+    // La lista de firmas: sin señal, con el cierre provisional guardado el cliente firma con ella
+    () => obtenerFirmasConRespaldo(token, idUsuario, idOs),
   ];
   await Promise.all(pedidos.map((p) => p().catch(() => undefined)));
 }

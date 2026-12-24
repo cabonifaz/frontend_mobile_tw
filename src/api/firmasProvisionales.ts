@@ -1,7 +1,9 @@
 import { capturasPendientes } from './colaEvidencias';
 import { firmasPendientesDeOs, type FirmaPendiente } from './colaFirmas';
 import { listarPendientesTrabajo } from './colaTrabajo';
-import type { Firmas, InformeFirma, ResponsableFirma } from './firmas';
+import { ErrorApi } from './cliente';
+import { obtenerFirmasConRespaldo, type Firmas, type InformeFirma, type ResponsableFirma } from './firmas';
+import type { ConRespaldo } from './respaldo';
 import type { CabeceraInforme } from './informe';
 import { leerRespaldo } from './respaldo';
 import { claveProvisional } from '@/utilidades/clavesProvisionales';
@@ -90,4 +92,47 @@ export async function registrosSinEnviarDeOs(idUsuario: number, idOs: number): P
   if (idUsuario <= 0 || idOs <= 0) return 0;
   const [trabajo, fotos, firmas] = await Promise.all([listarPendientesTrabajo(idUsuario), capturasPendientes(idUsuario, idOs), firmasPendientesDeOs(idUsuario, idOs)]);
   return trabajo.filter((p) => p.idOs === idOs).length + fotos.length + firmas.length;
+}
+
+/** Lista de firmas «vacía» armada solo con lo del teléfono: para cuando nunca se pudo descargar y hay cierres provisionales guardados. */
+async function firmasSoloLocales(idUsuario: number, idOs: number): Promise<Firmas | null> {
+  const cierres = (await listarPendientesTrabajo(idUsuario)).filter((p) => p.tipo === 'cierre' && p.idOs === idOs);
+  if (cierres.length === 0) return null;
+  return {
+    cabecera: {
+      idOs,
+      numeroOs: cierres[0].numeroOs,
+      cliente: null,
+      plazoHoras: 48,
+      segundosRestantes: null,
+      tacitaActiva: false,
+      informes: 0,
+      completos: 0,
+      firmados: 0,
+      responsables: 0,
+      resueltos: 0,
+      listo: false,
+      constanciaFirmada: false,
+      constanciaGenerada: false,
+      cerrado: false,
+    },
+    informes: [],
+    responsables: [],
+  };
+}
+
+/**
+ * La lista de firmas para la pantalla: lo del servidor (o lo último guardado) más los informes provisionales del teléfono. Sin señal y sin nada descargado, si hay un cierre
+ * provisional guardado se arma solo con lo local para poder firmar; si no hay nada que mostrar, devuelve el error de conexión como siempre.
+ */
+export async function obtenerFirmasParaFirmar(token: string, idUsuario: number, idOs: number): Promise<ConRespaldo<Firmas>> {
+  try {
+    const r = await obtenerFirmasConRespaldo(token, idUsuario, idOs);
+    return { ...r, datos: await conInformesProvisionales(idUsuario, idOs, r.datos) };
+  } catch (e) {
+    if (!(e instanceof ErrorApi) || e.estadoHttp !== 0) throw e;
+    const local = await firmasSoloLocales(idUsuario, idOs);
+    if (!local) throw e;
+    return { datos: await conInformesProvisionales(idUsuario, idOs, local), sinConexion: true, guardadoEn: new Date() };
+  }
 }
