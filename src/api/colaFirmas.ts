@@ -4,7 +4,8 @@ import { sistemaArchivos } from './archivosLocales';
 import { validarSesion } from './autenticacion';
 import { ErrorApi } from './cliente';
 import { puedeGuardarTrabajoSinConexion, type ResultadoGuardado } from './colaTrabajo';
-import { constanciaFormatoFisico, firmarConstancia, firmarResponsable, firmarResponsableFisico, type NuevaFirmaResponsable, type Trazos } from './firmas';
+import { constanciaFormatoFisico, firmarConstancia, firmarResponsable, firmarResponsableFisico, obtenerFirmas, type NuevaFirmaResponsable, type Trazos } from './firmas';
+import { esClaveProvisional, idEquipoDeClaveProvisional } from '@/utilidades/clavesProvisionales';
 
 /**
  * Contingencia sin señal — firmas de los informes y de la constancia guardadas en el teléfono.
@@ -293,10 +294,24 @@ export function sincronizarFirmas(token: string, idUsuario: number): Promise<Res
   return enCurso;
 }
 
+/** La firma de un informe provisional espera a que el servidor genere el informe (cuando llegue el cierre provisional): no es un fallo, no gasta intentos. */
+class EsperaInforme extends Error {}
+
+/** Clave real del informe: la provisional (`prov-<equipo>`) se cambia por la que el servidor le dio al generarlo. */
+async function claveReal(token: string, p: FirmaPendiente): Promise<string> {
+  const clave = p.clave ?? '';
+  if (!esClaveProvisional(clave)) return clave;
+  const idEquipo = idEquipoDeClaveProvisional(clave);
+  const firmas = await obtenerFirmas(token, p.idOs);
+  const real = firmas.informes.find((i) => i.idOsEquipo === idEquipo && i.completo && i.clave)?.clave;
+  if (!real) throw new EsperaInforme('El informe del equipo aún no se genera en la intranet.');
+  return real;
+}
+
 async function enviar(token: string, p: FirmaPendiente): Promise<void> {
   switch (p.tipo) {
     case 'responsable':
-      await firmarResponsable(token, p.idOs, p.clave ?? '', (p.cuerpo as { firma: NuevaFirmaResponsable }).firma);
+      await firmarResponsable(token, p.idOs, await claveReal(token, p), (p.cuerpo as { firma: NuevaFirmaResponsable }).firma);
       return;
     case 'responsable_fisico':
       await firmarResponsableFisico(token, p.idOs, p.clave ?? '', p.cuerpo as { fotoUri: string; nombre: string });
@@ -321,6 +336,7 @@ async function ejecutar(token: string, idUsuario: number): Promise<ResumenFirmas
       await quitar(p);
       resumen.enviadas++;
     } catch (e) {
+      if (e instanceof EsperaInforme) continue;
       const destino = e instanceof ErrorApi ? clasificarFallo(e.estadoHttp, e.idTipoMensaje) : 'reintentar';
       if (destino === 'sesion') break;
       if (destino === 'rechazada') {

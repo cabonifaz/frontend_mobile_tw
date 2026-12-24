@@ -11,6 +11,7 @@ import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { FirmaVista } from '@/componentes/LienzoFirma';
 import { firmasPendientesDeOs, type FirmaPendiente } from '@/api/colaFirmas';
+import { conInformesProvisionales, registrosSinEnviarDeOs } from '@/api/firmasProvisionales';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
@@ -41,15 +42,18 @@ export default function PantallaFirmaInformes() {
       obtenerFirmasConRespaldo(token, usuario?.idUsuario ?? 0, idOs),
       obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => undefined),
     ]);
-    return { firmas: r.datos, sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, leidoEn: Date.now() };
+    return { firmas: await conInformesProvisionales(usuario?.idUsuario ?? 0, idOs, r.datos), sinConexion: r.sinConexion, guardadoEn: r.guardadoEn, cargos, leidoEn: Date.now() };
   }, String(idOs));
   useRefrescoAutomatico(recargar, 30);
 
   // Firmas guardadas en el teléfono que todavía no se enviaron
   const idUsuarioActual = usuario?.idUsuario ?? 0;
   const [porEnviar, setPorEnviar] = useState<FirmaPendiente[]>([]);
+  /** Registros de la OS (trabajo, fotos, firmas) que siguen en el teléfono: la constancia espera a que se envíen. */
+  const [sinEnviar, setSinEnviar] = useState(0);
   useEffect(() => {
     if (valido && idUsuarioActual > 0) void firmasPendientesDeOs(idUsuarioActual, idOs).then(setPorEnviar);
+    if (valido && idUsuarioActual > 0) void registrosSinEnviarDeOs(idUsuarioActual, idOs).then(setSinEnviar);
   }, [valido, idUsuarioActual, idOs, datos]);
 
   // Al volver de firmar se vuelve a leer la lista (la primera lectura ya la hizo la consulta)
@@ -165,7 +169,16 @@ export default function PantallaFirmaInformes() {
               <Text style={estilos.notaTexto}>Responsable, cargo y teléfono vienen de «Quien atiende en planta» (Cabecera del informe).</Text>
             </View>
 
-            {c.completos > 0 && (
+            {sinEnviar > 0 && (
+              <View style={[estilos.banner, estilos.bannerAmarillo]} testID="constancia-bloqueada">
+                <Ionicons name="lock-closed-outline" size={22} color={colores.amarilloTexto} />
+                <Text style={estilos.bannerTexto}>
+                  <Text style={{ fontWeight: '800' }}>La constancia se habilita cuando todo se envíe a la intranet.</Text> Aún hay {sinEnviar === 1 ? '1 registro guardado' : `${sinEnviar} registros guardados`} en el teléfono; se envían solos al volver la señal.
+                </Text>
+              </View>
+            )}
+
+            {c.completos > 0 && sinEnviar === 0 && (
               <Pressable onPress={() => router.push({ pathname: '/constancia', params: { id: String(idOs) } })} style={estilos.botonConstancia} accessibilityRole="button" testID="ir-constancia">
                 <Ionicons name="document-text-outline" size={20} color={colores.primario} />
                 <Text style={estilos.botonConstanciaTexto}>Constancia de servicio</Text>

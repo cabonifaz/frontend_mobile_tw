@@ -228,6 +228,8 @@ export default function PantallaTrabajoEquipo() {
     try {
       const r = await cerrarEquipoProvisional({ idUsuario, numeroOs: c?.numeroOs ?? '', equipo: tituloProgreso || 'el equipo', idOs, idOsEquipo });
       avisar('info', r.mensaje, 'Cierre provisional');
+      // Sin señal el cliente puede firmar ya el informe provisional; la constancia espera a que todo se envíe
+      router.push({ pathname: '/firma-informes', params: { id: String(idOs), equipo: String(idOsEquipo) } } as Href);
     } catch (e) {
       avisar('error', e instanceof Error ? e.message : 'No se pudo guardar el cierre provisional.', 'Cierre provisional');
     }

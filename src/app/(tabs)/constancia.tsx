@@ -6,6 +6,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
 import { constanciaFirmadaEnTelefono, firmarConstanciaOEncolar } from '@/api/colaFirmas';
+import { registrosSinEnviarDeOs } from '@/api/firmasProvisionales';
 import { generarConstancia, obtenerConstanciaConRespaldo, obtenerEnlaceFirma, type Constancia, type EnlaceFirma, type Trazos } from '@/api/firmas';
 import { pendientesJornada } from '@/api/colaJornada';
 import { obtenerJornadaConRespaldo } from '@/api/jornada';
@@ -65,6 +66,8 @@ export default function PantallaConstancia() {
   /** La firma del cliente (o su formato físico) está guardada en el teléfono y falta enviarla. */
   const [firmadaEnTelefono, setFirmadaEnTelefono] = useState(false);
   const idUsuario = usuario?.idUsuario ?? 0;
+  /** Registros de la OS (trabajo, fotos, firmas) que siguen en el teléfono: la constancia espera a que se envíen a la intranet. */
+  const [sinEnviar, setSinEnviar] = useState(0);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('Servicio no válido.', 400, 1);
@@ -85,6 +88,7 @@ export default function PantallaConstancia() {
 
   useEffect(() => {
     if (valido && idUsuario > 0) void constanciaFirmadaEnTelefono(idUsuario, idOs).then(setFirmadaEnTelefono);
+    if (valido && idUsuario > 0) void registrosSinEnviarDeOs(idUsuario, idOs).then(setSinEnviar);
   }, [valido, idUsuario, idOs, datos, actualizada]);
 
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
@@ -194,6 +198,10 @@ export default function PantallaConstancia() {
 
         {cargando ? (
           <ActivityIndicator color={colores.primario} style={{ marginTop: 40 }} />
+        ) : sinEnviar > 0 ? (
+          <View testID="constancia-bloqueada">
+            <Aviso mensaje={`La constancia se habilita cuando todo se envíe a la intranet. Aún hay ${sinEnviar === 1 ? '1 registro guardado' : `${sinEnviar} registros guardados`} en el teléfono (trabajo, fotos o firmas); se envían solos cuando vuelva la señal.`} />
+          </View>
         ) : error || !k || !c ? (
           <Aviso tipo="error" mensaje={error ?? 'No se encontró el servicio.'} />
         ) : estado === 'espera_cliente' ? (

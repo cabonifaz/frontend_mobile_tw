@@ -6,6 +6,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi } from '@/api/cliente';
 import { firmarResponsableOEncolar } from '@/api/colaFirmas';
+import { conInformesProvisionales } from '@/api/firmasProvisionales';
 import { obtenerEnlaceFirma, obtenerFirmasConRespaldo, type EnlaceFirma, type ResponsableFirma, type Trazos } from '@/api/firmas';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
@@ -16,6 +17,7 @@ import { useDiseno } from '@/hooks/useDiseno';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
+import { esClaveProvisional } from '@/utilidades/clavesProvisionales';
 import { MOTIVO_AUSENTE_MAX, agruparPorPersona, firmaSuficiente, motivoAusenteValido, siguienteResponsable, textoPaso, textoUnaFirma } from '@/utilidades/firmas';
 
 /**
@@ -31,7 +33,7 @@ export default function PantallaFirma() {
   const d = useDiseno();
   const params = useLocalSearchParams<{ id?: string; claves?: string; editar?: string }>();
   const idOs = Number(params.id);
-  const claves = (params.claves ?? '').split(',').filter((c) => /^[0-9a-f]{32}$/.test(c));
+  const claves = (params.claves ?? '').split(',').filter((c) => /^[0-9a-f]{32}$/.test(c) || esClaveProvisional(c));
   const editar = params.editar === '1';
   const valido = Number.isInteger(idOs) && idOs > 0 && claves.length > 0;
 
@@ -50,7 +52,7 @@ export default function PantallaFirma() {
 
   const { datos, cargando, error, recargar } = useConsulta(async (tk) => {
     if (!valido) throw new ErrorApi('No hay responsables para firmar.', 400, 1);
-    const [firmas, cargos] = await Promise.all([obtenerFirmasConRespaldo(tk, usuario?.idUsuario ?? 0, idOs).then((x) => x.datos), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
+    const [firmas, cargos] = await Promise.all([obtenerFirmasConRespaldo(tk, usuario?.idUsuario ?? 0, idOs).then((x) => conInformesProvisionales(usuario?.idUsuario ?? 0, idOs, x.datos)), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
     return { firmas, cargos };
   }, `${idOs}|${params.claves ?? ''}`);
   const datosOs = { idUsuario: usuario?.idUsuario ?? 0, idOs, numeroOs: datos?.firmas.cabecera.numeroOs ?? '' };
@@ -61,6 +63,8 @@ export default function PantallaFirma() {
   const claveActual = r?.clave ?? '';
   /** El link o QR es de un solo informe. */
   const variosInformes = (r?.claves.length ?? 0) > 1;
+  /** Informe provisional (cierre guardado sin señal): solo firma en el dispositivo o cliente ausente; link, QR y formato físico exigen conexión. */
+  const provisional = !!r && r.claves.some(esClaveProvisional);
   const cliente = datos?.firmas.cabecera.cliente;
   const previa = r && editar && r.firma === 'firmado' ? r.trazos : null;
   const firmoPorEnlace = !!r && esperando === r.clave && r.firma === 'firmado';
@@ -206,10 +210,10 @@ export default function PantallaFirma() {
 
             <View style={estilos.opciones}>
               <Opcion texto="Firmar en dispositivo" activa />
-              <Opcion texto="Enviar link" onPress={() => void pedirEnlace('link')} deshabilitada={variosInformes} testID="enviar-link" />
-              <Opcion texto="Generar QR" onPress={() => void pedirEnlace('qr')} deshabilitada={variosInformes} testID="generar-qr" />
+              <Opcion texto="Enviar link" onPress={() => void pedirEnlace('link')} deshabilitada={variosInformes || provisional} testID="enviar-link" />
+              <Opcion texto="Generar QR" onPress={() => void pedirEnlace('qr')} deshabilitada={variosInformes || provisional} testID="generar-qr" />
               <Opcion texto="Cliente ausente" onPress={() => setAusente(true)} testID="cliente-ausente" />
-              <Opcion texto="Formato físico" onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs), clave: r.claves.join(',') } })} testID="formato-fisico" />
+              <Opcion texto="Formato físico" deshabilitada={provisional} onPress={() => router.push({ pathname: '/constancia-formato-fisico', params: { id: String(idOs), clave: r.claves.join(',') } })} testID="formato-fisico" />
             </View>
             {variosInformes && <Text style={estilos.proximamente}>Link y QR firman un informe por vez: marca uno solo para usarlos.</Text>}
             {firmoPorEnlace ? (
