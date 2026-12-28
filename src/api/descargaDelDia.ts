@@ -12,6 +12,7 @@ import { obtenerJornadaConRespaldo } from './jornada';
 import { obtenerResumenMenu } from './menu';
 import { obtenerBiblioteca, sincronizarProcedimientos } from './procedimientos';
 import { conRespaldo, leerRespaldo } from './respaldo';
+import { obtenerConceptosGasto, obtenerOrdenesGasto, obtenerViaticos } from './viaticos';
 import { obtenerDemorasConRespaldo, obtenerLlegadaConRespaldo, obtenerObjetivosConRespaldo, obtenerOpcionesEquipoNuevoConRespaldo } from './ruta';
 import { obtenerChecklistSalidaConRespaldo, obtenerDetalleServicioConRespaldo, obtenerServiciosProgramadosConRespaldo, type ServicioProgramado } from './servicios';
 import { obtenerTrabajoEquipoConRespaldo } from './trabajo';
@@ -215,6 +216,10 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
       intentar(() => obtenerJornadaConRespaldo(token, idUsuario)),
       intentar(() => conRespaldo(idUsuario, 'menu.resumen', () => obtenerResumenMenu(token))),
       intentar(() => obtenerTicketsConRespaldo(token, idUsuario, 'todos')),
+      // Viáticos y gastos: se ven y se rinden sin señal (los gastos nuevos quedan en colaGastos)
+      intentar(() => obtenerViaticos(token, idUsuario)),
+      intentar(() => obtenerConceptosGasto(token, idUsuario)),
+      intentar(() => obtenerOrdenesGasto(token, idUsuario)),
       intentar(async () => {
         const b = await obtenerBiblioteca(token, idUsuario);
         if (!b.sinConexion) await sincronizarProcedimientos(token, b.datos);

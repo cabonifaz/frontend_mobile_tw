@@ -65,7 +65,7 @@ export default function PantallaViaticosGastos() {
   const porEnviar = useGastosPendientes(usuario?.idUsuario);
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (token) => {
-    const [viaticos, cargos] = await Promise.all([obtenerViaticos(token), obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => null)]);
+    const [viaticos, cargos] = await Promise.all([obtenerViaticos(token, usuario?.idUsuario ?? 0), obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => null)]);
     return { viaticos, cargos };
   });
 

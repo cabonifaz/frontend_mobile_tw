@@ -47,7 +47,7 @@ export default function PantallaViaticosEquipo() {
   const d = useDiseno();
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (tk) => {
-    const [r, cargos] = await Promise.all([obtenerViaticosEquipo(tk), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
+    const [r, cargos] = await Promise.all([obtenerViaticosEquipo(tk, usuario?.idUsuario ?? 0), obtenerCatalogo(tk, 'CARGO_USUARIO').catch(() => undefined)]);
     return { ...r, cargos };
   }, '');
   useRefrescoAutomatico(recargar, datos?.kpis.refrescoSegundos ?? 30);
@@ -83,7 +83,7 @@ export default function PantallaViaticosEquipo() {
     setCargandoDetalle(idOs);
     setFalloDetalle(null);
     try {
-      const det = await obtenerViaticoServicio(token, idOs);
+      const det = await obtenerViaticoServicio(token, idOs, usuario?.idUsuario ?? 0);
       setDetalles((prev) => ({ ...prev, [idOs]: det }));
       return det;
     } catch (e) {

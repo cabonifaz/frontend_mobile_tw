@@ -2,6 +2,7 @@ import { entorno } from '@/config/entorno';
 import { agregarArchivo } from './archivosLocales';
 import { solicitar, type EnvioDiferido } from './cliente';
 import { mockViaticos } from './mockViaticos';
+import { conRespaldo } from './respaldo';
 
 /**
  * HU-25 Rendición de viáticos · HU-26 Solicitudes de gastos (lectura).
@@ -152,10 +153,13 @@ const vacio: ViaticosYGastos = {
   gastos: [],
 };
 
-export async function obtenerViaticos(token: string): Promise<ViaticosYGastos> {
+/**
+ * Sin señal devuelve lo último guardado en el teléfono (respaldo por técnico): los viáticos, los gastos y sus saldos se pueden ver y se pueden registrar gastos nuevos
+ * (quedan «POR ENVIAR» en colaGastos). Con señal se actualiza el respaldo.
+ */
+export async function obtenerViaticos(token: string, idUsuario: number): Promise<ViaticosYGastos> {
   if (entorno.usarMock) return mockViaticos.obtener();
-  const r = await solicitar<ViaticosYGastos>('/api/movil/viaticos', { token });
-  return r.datos ?? vacio;
+  return (await conRespaldo(idUsuario, 'viaticos.lista', async () => (await solicitar<ViaticosYGastos>('/api/movil/viaticos', { token })).datos ?? vacio)).datos;
 }
 
 // ── HU-27 — Rendir un gasto o corregir uno observado ───────────────────────────────────────
@@ -167,10 +171,9 @@ export interface ConceptoGasto {
   esOtro: boolean;
 }
 
-export async function obtenerConceptosGasto(token: string): Promise<ConceptoGasto[]> {
+export async function obtenerConceptosGasto(token: string, idUsuario: number): Promise<ConceptoGasto[]> {
   if (entorno.usarMock) return mockViaticos.conceptos();
-  const r = await solicitar<ConceptoGasto[]>('/api/movil/viaticos/conceptos', { token });
-  return r.datos ?? [];
+  return (await conRespaldo(idUsuario, 'viaticos.conceptos', async () => (await solicitar<ConceptoGasto[]>('/api/movil/viaticos/conceptos', { token })).datos ?? [])).datos;
 }
 
 /** OS u OM del técnico sobre la que puede registrar un gasto, incluidas las finalizadas. */
@@ -185,9 +188,9 @@ export interface OrdenGasto {
   enCurso: boolean;
 }
 
-export async function obtenerOrdenesGasto(token: string): Promise<OrdenGasto[]> {
+export async function obtenerOrdenesGasto(token: string, idUsuario: number): Promise<OrdenGasto[]> {
   if (entorno.usarMock) return mockViaticos.ordenes();
-  return (await solicitar<OrdenGasto[]>('/api/movil/viaticos/ordenes', { token })).datos ?? [];
+  return (await conRespaldo(idUsuario, 'viaticos.ordenes', async () => (await solicitar<OrdenGasto[]>('/api/movil/viaticos/ordenes', { token })).datos ?? [])).datos;
 }
 
 /** Campo "datos" del multipart (mismo formato que el back). */

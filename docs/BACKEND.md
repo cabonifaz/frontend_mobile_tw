@@ -77,6 +77,7 @@ docs/
 
 **Viáticos y Gastos (HU-25 / HU-26).** Salen de lo que registra la intranet en *Gestionar Viáticos* (HU-45): al programar, el Jefe de Operaciones asigna un adelanto por técnico y concepto (`gasto_viatico.tipo = 'viatico_asignado'`); el técnico rinde sus gastos (`'gasto_solicitado'`) y el Jefe los aprueba, observa o rechaza. El técnico sale del token: solo ve lo suyo. Un solo endpoint alimenta el menú, la lista de viáticos, la lista de solicitudes y los dos detalles:
 - **Depositado:** viático asignado en estado `aprobado` o `rendido` (lo marca Contabilidad); el resto es *pendiente de depósito*.
+- **Sin señal:** las lecturas de viáticos y gastos (`GET api/movil/viaticos`, `…/conceptos`, `…/ordenes`, y las del jefe) usan el respaldo local por técnico (`conRespaldo`, claves `viaticos.*`), que la descarga por adelantado deja listo al abrir la app. Los gastos nuevos (`POST api/movil/viaticos/gastos`) se guardan en el teléfono con sus fotos («POR ENVIAR», `colaGastos`) y se envían solos con el `idCliente` que evita duplicados; corregir un gasto observado, asignar y revisar siguen exigiendo conexión.
 - **Rendido:** gastos que no fueron rechazados. **Por rendir** = asignado − rendido (nunca negativo).
 - **Activo / finalizado:** finalizado = la rendición de esa programación ya se cerró (`programacion_rendicion`); con saldo final = aprobado − asignado → devolución (<0), reembolso adicional (>0) o cuadrado.
 - **En revisión:** gastos `pendiente`; **observados:** gastos `observado` (el Jefe dejó un comentario que el técnico debe corregir).

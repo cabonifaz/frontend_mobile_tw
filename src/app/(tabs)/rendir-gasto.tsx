@@ -75,9 +75,9 @@ export default function PantallaRendirGasto() {
 
   const { datos, cargando, error } = useConsulta(async (token) => {
     const [todo, conceptos, ordenes] = await Promise.all([
-      obtenerViaticos(token),
-      modo === 'viatico' ? Promise.resolve([] as ConceptoGasto[]) : obtenerConceptosGasto(token).catch(() => [] as ConceptoGasto[]),
-      modo === 'viatico' ? Promise.resolve([] as OrdenGasto[]) : obtenerOrdenesGasto(token).catch(() => [] as OrdenGasto[]),
+      obtenerViaticos(token, usuario?.idUsuario ?? 0),
+      modo === 'viatico' ? Promise.resolve([] as ConceptoGasto[]) : obtenerConceptosGasto(token, usuario?.idUsuario ?? 0).catch(() => [] as ConceptoGasto[]),
+      modo === 'viatico' ? Promise.resolve([] as OrdenGasto[]) : obtenerOrdenesGasto(token, usuario?.idUsuario ?? 0).catch(() => [] as OrdenGasto[]),
     ]);
     return { todo, conceptos, ordenes };
   }, `${modo}|${params.idProgramacion ?? ''}|${params.idGasto ?? ''}`);

@@ -44,7 +44,7 @@ export default function PantallaSolicitudGasto() {
 
   const { datos, cargando, recargando, error, recargar } = useConsulta(async (token) => {
     if (!idValido) throw new ErrorApi('Gasto no válido.', 400, 1);
-    const [todo, cargos] = await Promise.all([obtenerViaticos(token), obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => null)]);
+    const [todo, cargos] = await Promise.all([obtenerViaticos(token, usuario?.idUsuario ?? 0), obtenerCatalogo(token, 'CARGO_USUARIO').catch(() => null)]);
     return { todo, cargos };
   }, params.id ?? '');
 

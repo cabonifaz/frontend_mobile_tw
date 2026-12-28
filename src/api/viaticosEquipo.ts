@@ -1,5 +1,6 @@
 import { entorno } from '@/config/entorno';
 import { solicitar } from './cliente';
+import { conRespaldo } from './respaldo';
 
 /**
  * HU-35 — Viáticos y gastos del equipo (Jefe de Área).
@@ -118,14 +119,15 @@ export interface ResultadoAsignacion {
 
 const base = '/api/movil/jefatura/viaticos';
 
-export async function obtenerViaticosEquipo(token: string): Promise<ViaticosEquipo> {
+/** La lectura se puede ver sin señal (último respaldo); asignar y revisar sigue exigiendo conexión. */
+export async function obtenerViaticosEquipo(token: string, idUsuario: number): Promise<ViaticosEquipo> {
   if (entorno.usarMock) return mockViaticos.lista();
-  return (await solicitar<ViaticosEquipo>(base, { token })).datos!;
+  return (await conRespaldo(idUsuario, 'viaticos.equipo', async () => (await solicitar<ViaticosEquipo>(base, { token })).datos!)).datos;
 }
 
-export async function obtenerViaticoServicio(token: string, idOs: number): Promise<ViaticoServicio> {
+export async function obtenerViaticoServicio(token: string, idOs: number, idUsuario: number): Promise<ViaticoServicio> {
   if (entorno.usarMock) return mockViaticos.servicio(idOs);
-  return (await solicitar<ViaticoServicio>(`${base}/${encodeURIComponent(String(idOs))}`, { token })).datos!;
+  return (await conRespaldo(idUsuario, `viaticos.equipo.os${idOs}`, async () => (await solicitar<ViaticoServicio>(`${base}/${encodeURIComponent(String(idOs))}`, { token })).datos!)).datos;
 }
 
 /** PUT …/asignacion: asigna (o corrige) el viático de un técnico por concepto; un monto en 0 quita esa línea si no está depositada. El técnico lo ve al instante en su app. */
