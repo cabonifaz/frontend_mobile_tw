@@ -6,12 +6,13 @@ import { ErrorApi } from '@/api/cliente';
 import { obtenerReprogramacionOs, solicitarReprogramacionOs } from '@/api/reprogramacionOs';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
+import { SelectorFecha } from '@/componentes/SelectorFecha';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useRefrescoAutomatico } from '@/hooks/useRefrescoAutomatico';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { fechaLimaHoy } from '@/utilidades/agenda';
-import { errorPropuestaReprogramacion, fechaTexto, MAX_MOTIVO_REPROGRAMACION } from '@/utilidades/reprogramacionPendientes';
+import { errorPropuestaReprogramacion, fechaTexto, HORARIOS_RAPIDOS, MAX_MOTIVO_REPROGRAMACION } from '@/utilidades/reprogramacionPendientes';
 
 /**
  * "Reprogramar lo pendiente": al cerrar la jornada con objetivos sin concluir, el técnico propone otra fecha para ellos DENTRO DE LA MISMA OS / OM, sin perder lo avanzado.
@@ -95,7 +96,7 @@ export function ReprogramarPendientes({ idOs }: { idOs: number }) {
           <View style={{ flex: 1 }}>
             <Text style={[estilos.titulo, { color: colores.verdeEtiquetaTexto }]}>Jefatura aprobó reprogramar lo pendiente</Text>
             <Text style={estilos.texto}>
-              Esos objetivos salieron de esta visita y quedan por programar en {datos.numeroOs} (propuesta: {fechaTexto(datos.fechaPropuesta)}). Lo que avanzaste se conserva.
+              Esos objetivos salieron de esta visita y vuelven a Programación Operativa para {datos.numeroOs} (propuesta: {fechaTexto(datos.fechaPropuesta)}); solo falta que el cliente confirme la nueva fecha. Lo que avanzaste se conserva.
               {datos.comentario ? ` Comentario: “${datos.comentario}”` : ''}
             </Text>
           </View>
@@ -138,11 +139,33 @@ export function ReprogramarPendientes({ idOs }: { idOs: number }) {
               <View style={[estilos.caja, estilos.verde, { marginTop: 0 }]}>
                 <Ionicons name="shield-checkmark-outline" size={20} color={colores.verdeEtiquetaTexto} />
                 <Text style={[estilos.texto, { flex: 1, marginTop: 0 }]}>
-                  <Text style={{ fontWeight: '800' }}>No pierdes lo que ya avanzaste.</Text> La nueva visita es de la misma orden {datos.numeroOs}, no se crea otra. Primero tiene que aprobarlo Jefatura.
+                  <Text style={{ fontWeight: '800' }}>No pierdes lo que ya avanzaste.</Text> La nueva visita es de la misma orden {datos.numeroOs}, no se crea otra. Primero tiene que aprobarlo Jefatura; luego vuelve a Programación Operativa y solo falta que el cliente confirme la nueva fecha.
                 </Text>
               </View>
-              <Text style={estilos.campoEtiqueta}>Nueva fecha (AAAA-MM-DD) *</Text>
-              <TextInput value={fecha} onChangeText={setFecha} placeholder="2026-12-28" placeholderTextColor={colores.placeholder} maxLength={10} autoCapitalize="none" keyboardType="numbers-and-punctuation" editable={!enviando} style={estilos.entradaLinea} testID="reprogramacion-fecha" />
+              <Text style={estilos.campoEtiqueta}>Nueva fecha *</Text>
+              <SelectorFecha valor={fecha} onCambio={setFecha} hoy={fechaLimaHoy()} deshabilitado={enviando} />
+              <Text style={estilos.campoEtiqueta}>Horario *</Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {HORARIOS_RAPIDOS.map((h) => {
+                  const activo = horaInicio === h.horaInicio && horaFin === h.horaFin;
+                  return (
+                    <Pressable
+                      key={h.texto}
+                      onPress={() => {
+                        setHoraInicio(h.horaInicio);
+                        setHoraFin(h.horaFin);
+                      }}
+                      disabled={enviando}
+                      style={[estilos.atajoHora, activo && { backgroundColor: colores.primario }]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: activo }}
+                    >
+                      <Text style={[estilos.atajoHoraTexto, activo && { color: colores.blanco }]}>{h.texto}</Text>
+                      <Text style={[estilos.atajoHoraRango, activo && { color: colores.blanco }]}>{h.horaInicio}–{h.horaFin}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={estilos.campoEtiqueta}>Hora de inicio *</Text>
@@ -195,4 +218,7 @@ const estilos = StyleSheet.create({
   entradaLinea: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: colores.texto },
   entrada: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, paddingHorizontal: 12, paddingVertical: 10, minHeight: 78, fontSize: 14.5, color: colores.texto, textAlignVertical: 'top' },
   errorForm: { fontSize: 13, color: colores.rojo },
+  atajoHora: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colores.primario, borderRadius: radios.campo, backgroundColor: colores.blanco },
+  atajoHoraTexto: { color: colores.primario, fontSize: 13.5, fontWeight: '700' },
+  atajoHoraRango: { color: colores.textoSecundario, fontSize: 12 },
 });
