@@ -333,8 +333,8 @@ export function textoFirmaCliente(c: Pick<Constancia['cabecera'], 'modo' | 'firm
 export function ayudaGenerar(firmada: boolean, enlaceEnviado = false): string {
   if (firmada) return 'Al generarla, si todos firmaron, el servicio se cierra.';
   return enlaceEnviado
-    ? 'El link ya está enviado: puedes generar la constancia. El servicio se cierra cuando el cliente firme.'
-    : '«Generar constancia» se habilita con la firma del cliente o al enviarle el link o QR.';
+    ? 'Esperando la firma del cliente en su link o QR: cuando firme, «Generar constancia» se habilita sola.'
+    : '«Generar constancia» se habilita cuando el cliente firma: en este teléfono, en formato físico o desde el link o QR que le envíes.';
 }
 
 /** Un responsable que aún no firma, para "Falta firmar: Luis Torres · Supervisor de calidad · IT 0924-2026". */

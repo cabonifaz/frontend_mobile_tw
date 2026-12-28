@@ -335,7 +335,7 @@ function constanciaDemo(): Constancia {
       contactoCorreo: 'rquispe@molinosdelsur.pe', numeroRq: '0312-2026', fecha: ahoraLima().slice(0, 10), informes: 3, completos: 3, firmados: fr.cabecera.firmados, responsables: 2, resueltos: fr.cabecera.resueltos,
       modo: c ? 'dispositivo' : null, firmante: c?.nombre ?? null, firmadoEn: c?.en ?? null, trazos: c ? { trazos: c.trazos } : null, tieneFoto: false, firmada: !!c, generadaEn: demo.generada ? ahoraLima() : null,
       cerradaEn: demo.cerrada ? ahoraLima() : null, envioEstado: demo.cerrada ? 'enviado' : 'en_espera', envioDestino: demo.cerrada ? 'rquispe@molinosdelsur.pe' : null, envioEn: demo.cerrada ? ahoraLima() : null,
-      envioDetalle: null, puedeGenerar: (!!c || demo.enlace) && !demo.cerrada, envioActivo: true, enlaceEnviado: !c && demo.enlace,
+      envioDetalle: null, puedeGenerar: !!c && !demo.cerrada, envioActivo: true, enlaceEnviado: !c && demo.enlace,
     },
     equipos: [
       { equipo: 'Mettler Toledo · PBA430', marca: 'Mettler Toledo', modelo: 'PBA430', serie: '3141592', capacidad: '3,000 kg', d: '1 kg', e: '1 kg', ubicacion: 'Almacén de despacho', codigo: 'BAL-012', procedencia: 'N.I', certificado: 'CC-1712-2026' },

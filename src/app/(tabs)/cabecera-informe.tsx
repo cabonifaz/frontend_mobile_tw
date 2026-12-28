@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -129,8 +129,6 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
   const [descargando, setDescargando] = useState(false);
   const [generando, setGenerando] = useState(false);
   const [avisoIa, setAvisoIa] = useState<string | null>(null);
-  /** La IA se dispara sola una vez; se vuelve a permitir cuando se guardan datos nuevos. */
-  const intentoIa = useRef(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string; detalle?: string } | null>(null);
   const [modal, setModal] = useState<{ indice: number | null; inicial: FallaEditable } | null>(null);
 
@@ -283,7 +281,6 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
       const r = await guardarCabeceraOEncolar(token, { idUsuario: usuario?.idUsuario ?? 0, idOs, idOsEquipo, numeroOs: cab.datos.numeroOs, equipo }, cuerpo, base);
       setGuardada(r.datos);
       setEd({});
-      intentoIa.current = false;
       setAvisoIa(null);
       setMensaje({ tipo: 'info', texto: r.mensaje });
       // Con señal se vuelve a leer del servidor (E, EMP y conformidad definitivos); sin señal queda lo guardado en el teléfono
@@ -322,7 +319,7 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
     }
   }
 
-  // ── Diagnóstico final: lo elabora la IA sola en cuanto están los datos; el técnico solo lo registra sin señal ──
+  // ── Diagnóstico final: lo elabora la IA cuando el técnico toca «Diagnosticar con IA» (con los datos ya registrados); sin señal lo registra a mano ──
   const faltaParaIa = !cab || !vista
     ? null
     : !cab.pruebasGenerales.finalizado
@@ -330,18 +327,6 @@ function CabeceraDeEquipo({ ed, setEd }: { ed: Edicion; setEd: (v: Edicion | ((x
       : !vista.detalle.guardado || !bloquesObservacion(vista).recomendaciones || !bloquesObservacion(vista).fallas
         ? 'Completa y guarda Detalle Serv., recomendaciones y fallas: después la IA elabora el diagnóstico.'
         : null;
-  const pideIa =
-    !!cab && editable && !datos?.sinConexion && !cargando && !sucio && pendientes.length === 0 && !faltaParaIa &&
-    cab.detalle.guardado && (!cab.diagnostico.texto || !!cab.diagnostico.desactualizado);
-
-  useEffect(() => {
-    if (!pideIa || intentoIa.current) return;
-    const t = setTimeout(() => {
-      intentoIa.current = true;
-      void generarDiagnostico();
-    }, 0);
-    return () => clearTimeout(t);
-  });
 
   /** Pre-informe: solo con la cabecera completa y GUARDADA (el PDF lo arma el servidor con lo guardado). Antes de descargar pide confirmación. */
   function pedirPreInforme() {

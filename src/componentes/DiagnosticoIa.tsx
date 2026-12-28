@@ -11,7 +11,7 @@ const CONFORMIDAD = {
 } as const;
 
 /**
- * Análisis de conformidad del diagnóstico final. Lo elabora la IA sola, con todo lo registrado, y no se edita.
+ * Análisis de conformidad del diagnóstico final. Lo elabora la IA con todo lo registrado cuando el técnico toca «Diagnosticar con IA», y no se edita.
  * Solo si no hay señal (o la IA no responde) se muestra el campo para escribirlo a mano.
  */
 export function DiagnosticoIa(props: {
@@ -30,6 +30,9 @@ export function DiagnosticoIa(props: {
   const d = props.diagnostico;
   const resultado = d.conformidad ? CONFORMIDAD[d.conformidad] : null;
   const texto = d.origen === 'manual' ? null : d.texto;
+  /** Todavía no se registró lo que la IA necesita para analizar. */
+  const sinDatos = !!props.falta;
+  const etiquetaBoton = d.origen === 'manual' ? 'Reemplazar con el de la IA' : !!props.aviso ? 'Reintentar con IA' : texto ? 'Volver a diagnosticar con IA' : 'Diagnosticar con IA';
 
   return (
     <View style={estilos.caja}>
@@ -51,14 +54,21 @@ export function DiagnosticoIa(props: {
           <Text style={[estilos.ayuda, { flex: 1 }]}>La IA está elaborando el diagnóstico final…</Text>
         </View>
       ) : (
-        !texto && d.origen !== 'manual' && !props.aviso && <Text style={estilos.ayuda}>{props.falta ?? 'La IA lo elabora sola con las pruebas, fallas, pasos realizados y recomendaciones registradas.'}</Text>
+        !texto && d.origen !== 'manual' && !props.aviso && <Text style={estilos.ayuda}>{props.falta ?? 'Toca «Diagnosticar con IA»: lo elabora con las pruebas, fallas, pasos realizados y recomendaciones registradas.'}</Text>
       )}
 
-      {/* El botón solo aparece para reintentar o para reemplazar lo escrito sin señal */}
-      {props.editable && !props.generando && (!!props.aviso || d.origen === 'manual' || !!d.desactualizado) && (
-        <Pressable onPress={props.onGenerar} style={estilos.boton} accessibilityRole="button" testID="diag-generar">
+      {/* La IA solo diagnostica cuando el técnico lo pide. Sin lo necesario registrado, el botón queda apagado y la ayuda dice qué falta */}
+      {props.editable && !props.generando && (
+        <Pressable
+          onPress={props.onGenerar}
+          disabled={sinDatos}
+          style={[estilos.boton, sinDatos && { opacity: 0.45 }]}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: sinDatos }}
+          testID="diag-generar"
+        >
           <Ionicons name="sparkles-outline" size={20} color={colores.blanco} />
-          <Text style={estilos.botonTexto}>{d.origen === 'manual' ? 'Reemplazar con el de la IA' : 'Reintentar con IA'}</Text>
+          <Text style={estilos.botonTexto}>{etiquetaBoton}</Text>
         </Pressable>
       )}
 

@@ -308,7 +308,7 @@ export default function PantallaConstancia() {
                     <Ionicons name="time-outline" size={15} color={colores.amarilloTexto} /> Pendiente por la conformidad del cliente
                   </Text>
                   <Text style={estilos.linea}>
-                    El servicio se cierra cuando el cliente firme: {c.enlaceEnviado ? 'desde su enlace o en formato físico.' : 'desde su enlace, en este teléfono o en formato físico.'}
+                    La constancia se genera cuando el sistema confirma la firma del cliente: {c.enlaceEnviado ? 'desde su link o QR (se actualiza sola) o en formato físico.' : 'desde su link o QR, en este teléfono o en formato físico.'}
                   </Text>
                 </View>
                 <Pressable onPress={() => void pedirEnlace()} disabled={ocupado} style={[estilos.boton, estilos.botonPrimario, ocupado && { opacity: 0.45 }]} accessibilityRole="button" testID="enlace-firma">
