@@ -124,6 +124,11 @@ export async function leerRespaldo<T>(idUsuario: number, nombre: string): Promis
   }
 }
 
+/** ¿Hay algo guardado con esa clave? No consulta al servidor ni lee el contenido (sirve para medir cuánto está descargado). */
+export async function existeRespaldo(idUsuario: number, nombre: string): Promise<boolean> {
+  return (await leerCrudo(claveDe(idUsuario, nombre))) !== null;
+}
+
 /** Borra todo lo guardado en el teléfono (al salir de la app o al terminar la sesión). */
 export async function borrarRespaldos(): Promise<void> {
   const crudo = await leerCrudo(CLAVE_INDICE);

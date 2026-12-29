@@ -8,15 +8,18 @@ import { BotonEnviarAhora } from '@/componentes/BotonEnviarAhora';
 import { Boton } from '@/componentes/Boton';
 import { Pantalla } from '@/componentes/Pantalla';
 import { useEstadoConexion } from '@/conexion/estadoConexion';
+import { type EstadoDescarga } from '@/api/estadoDescarga';
 import { useDescargaDelDia } from '@/hooks/useDescargaDelDia';
+import { useEstadoDescarga } from '@/hooks/useEstadoDescarga';
 import { usePendientesTotales } from '@/hooks/usePendientesTotales';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 
 /**
  * Configuraciones (Perfil › Configuraciones). Por ahora tiene un solo bloque: «Trabajar sin señal» (contingencia).
- *  - «Descargar para trabajar sin señal» vuelve a bajar AHORA, sin esperar a que cambie la agenda, todo lo que la app necesita sin conexión (la misma descarga del día que corre sola:
- *    `prepararSinSenal` en api/descargaDelDia.ts) y muestra el avance y qué quedó descargado.
+ *  - La descarga es AUTOMÁTICA (la app baja todo sola al abrirla con señal, al volver la señal y cuando cambia la agenda: `descargarDelDia`). Esta pantalla no la reemplaza:
+ *  - La barra muestra qué porcentaje de lo necesario ya está guardado en el teléfono (`medirDescarga`, lee el respaldo local, sin consultar al servidor) y qué falta.
+ *  - El botón es una ayuda extra: vuelve a bajar y VERIFICA que todo esté listo para trabajar sin señal (`prepararSinSenal`), con su avance, y dice si falta algo.
  *  - Muestra si hay conexión, cuándo fue la última descarga de hoy y cuántos registros siguen guardados en el teléfono por enviar («Enviar ahora»).
  */
 const LO_QUE_SE_DESCARGA = [
@@ -35,10 +38,12 @@ export default function PantallaConfiguraciones() {
   const { enLinea } = useEstadoConexion();
   const descarga = useDescargaDelDia(idUsuario);
   const porEnviar = usePendientesTotales(idUsuario);
+  const { estado, medir } = useEstadoDescarga(idUsuario);
 
   const [descargando, setDescargando] = useState(false);
   const [progreso, setProgreso] = useState<ProgresoDescarga | null>(null);
   const [resultado, setResultado] = useState<ResultadoPreparacion | null>(null);
+  const [verificado, setVerificado] = useState<EstadoDescarga | null>(null);
   const [, setRefresco] = useState(0);
 
   async function descargar() {
@@ -47,9 +52,12 @@ export default function PantallaConfiguraciones() {
     setResultado(null);
     setProgreso({ hecho: 0, total: 1, texto: 'Preparando la descarga…' });
     try {
-      setResultado(await prepararSinSenal(token, idUsuario, setProgreso));
+      const r = await prepararSinSenal(token, idUsuario, setProgreso);
+      setResultado(r);
+      setVerificado(r.estado === 'completa' || r.estado === 'parcial' ? await medir() : null);
     } catch {
       setResultado({ estado: 'sin_senal' });
+      setVerificado(null);
     } finally {
       setDescargando(false);
       setProgreso(null);
@@ -81,9 +89,11 @@ export default function PantallaConfiguraciones() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={estilos.tituloTarjeta}>Trabajar sin señal</Text>
-            <Text style={estilos.detalle}>Descarga lo necesario para seguir trabajando en planta aunque no haya internet.</Text>
+            <Text style={estilos.detalle}>La app baja sola lo necesario para trabajar en planta sin internet. Aquí ves cuánto ya está en tu teléfono.</Text>
           </View>
         </View>
+
+        <BarraListo estado={estado} />
 
         <Fila etiqueta="Conexión" valor={enLinea ? 'En línea' : 'Sin conexión'} tono={enLinea ? 'ok' : 'alerta'} />
         <Fila
@@ -95,7 +105,7 @@ export default function PantallaConfiguraciones() {
 
         <View style={{ gap: 10, marginTop: 14 }}>
           <Boton
-            titulo={descarga ? 'Volver a descargar para trabajar sin señal' : 'Descargar para trabajar sin señal'}
+            titulo={estado && estado.porcentaje >= 100 ? 'Verificar y actualizar' : 'Completar descarga'}
             onPress={() => void descargar()}
             cargando={descargando}
             deshabilitado={!enLinea}
@@ -113,7 +123,7 @@ export default function PantallaConfiguraciones() {
             </View>
           )}
 
-          {resultado && <Resultado resultado={resultado} />}
+          {resultado && <Resultado resultado={resultado} verificado={verificado} />}
         </View>
       </View>
 
@@ -134,34 +144,77 @@ export default function PantallaConfiguraciones() {
           </View>
         ))}
         <Text style={estilos.nota}>
-          La app también lo descarga sola al abrirla con señal y cuando cambia tu agenda; este botón sirve para asegurarte antes de salir. Lo descargado se borra al cerrar sesión.
+          La descarga es automática: se hace sola al abrir la app con señal, al volver la señal y cuando cambia tu agenda. El botón es una ayuda extra para comprobar que todo esté listo antes de salir a planta. Lo descargado se borra al cerrar sesión.
         </Text>
       </View>
     </Pantalla>
   );
 }
 
-function Resultado({ resultado }: { resultado: ResultadoPreparacion }) {
+function Resultado({ resultado, verificado }: { resultado: ResultadoPreparacion; verificado: EstadoDescarga | null }) {
   switch (resultado.estado) {
     case 'completa':
-      return (
-        <Aviso
-          tipo="info"
-          mensaje={`Listo a las ${resultado.marcador.hora}: ${resultado.marcador.ordenes} órdenes y ${resultado.marcador.equipos} equipos quedaron en el teléfono. Ya puedes trabajar sin señal.`}
-        />
-      );
-    case 'parcial':
+    case 'parcial': {
+      const m = resultado.marcador;
+      // La verificación es lo que cuenta: lo que de verdad quedó guardado en el teléfono, no solo lo que el servidor respondió
+      if (verificado && verificado.faltantes.length === 0) {
+        return <Aviso tipo="info" mensaje={`Todo listo para trabajar sin señal (100%): ${m.ordenes} órdenes y ${m.equipos} equipos guardados en el teléfono a las ${m.hora}.`} />;
+      }
+      const faltan = verificado?.faltantes ?? [];
+      const lista = faltan.slice(0, 4).join(', ');
       return (
         <Aviso
           tipo="error"
-          mensaje={`Se descargó casi todo (${resultado.marcador.ordenes} órdenes, ${resultado.marcador.equipos} equipos), pero ${resultado.marcador.omitidos} dato${resultado.marcador.omitidos === 1 ? '' : 's'} no se pudo bajar. Vuelve a intentarlo con mejor señal.`}
+          mensaje={
+            faltan.length > 0
+              ? `Aún falta ${faltan.length === 1 ? '1 dato' : `${faltan.length} datos`} por guardar: ${lista}${faltan.length > 4 ? '…' : ''}. Intenta de nuevo con mejor señal; si sigue faltando, el servidor aún no lo entrega (por ejemplo, un equipo sin datos o bloqueado).`
+              : `Se descargó casi todo, pero ${m.omitidos} dato${m.omitidos === 1 ? '' : 's'} no se pudo bajar. Vuelve a intentarlo con mejor señal.`
+          }
         />
       );
+    }
     case 'no_disponible':
       return <Aviso tipo="info" mensaje="La descarga no está disponible en el modo demo ni en la versión web." />;
     default:
       return <Aviso tipo="error" mensaje="No se pudo completar la descarga: se perdió la señal o no hay datos que bajar. Intenta de nuevo con conexión." />;
   }
+}
+
+/** Barra permanente: qué porcentaje de lo necesario para trabajar sin señal ya está guardado en el teléfono. */
+function BarraListo({ estado }: { estado: EstadoDescarga | null }) {
+  if (!estado) {
+    return (
+      <View style={estilos.bloqueBarra}>
+        <Text style={estilos.filaEtiqueta}>Listo para trabajar sin señal</Text>
+        <Text style={estilos.progresoTexto}>Revisando lo guardado en el teléfono…</Text>
+      </View>
+    );
+  }
+  const completo = estado.porcentaje >= 100;
+  const color = completo ? colores.verde : estado.porcentaje >= 60 ? colores.primario : colores.naranja;
+  return (
+    <View style={estilos.bloqueBarra} testID="config-listo">
+      <View style={estilos.cabeceraBarra}>
+        <Text style={estilos.filaEtiqueta}>Listo para trabajar sin señal</Text>
+        <Text style={[estilos.porcentaje, { color }]}>{estado.porcentaje}%</Text>
+      </View>
+      <View style={estilos.barra} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: estado.porcentaje }}>
+        <View style={[estilos.barraRelleno, { width: `${estado.porcentaje}%`, backgroundColor: color }]} />
+      </View>
+      <Text style={estilos.progresoTexto}>
+        {estado.listos} de {estado.total} recursos guardados en el teléfono
+        {estado.total > 0 ? ` · generales ${estado.general.listos}/${estado.general.total}` : ''}
+        {estado.ordenes.total > 0 ? ` · órdenes ${estado.ordenes.listos}/${estado.ordenes.total}` : ''}
+        {estado.equipos.total > 0 ? ` · equipos ${estado.equipos.listos}/${estado.equipos.total}` : ''}
+      </Text>
+      {!completo && estado.faltantes.length > 0 && (
+        <Text style={estilos.faltan} numberOfLines={3}>
+          Falta: {estado.faltantes.slice(0, 3).join(', ')}
+          {estado.faltantes.length > 3 ? ` y ${estado.faltantes.length - 3} más` : ''}
+        </Text>
+      )}
+    </View>
+  );
 }
 
 function Fila({ etiqueta, valor, tono, ultima = false }: { etiqueta: string; valor: string; tono: 'ok' | 'alerta'; ultima?: boolean }) {
@@ -184,6 +237,10 @@ const estilos = StyleSheet.create({
   fila: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colores.bordeSuave },
   filaEtiqueta: { fontSize: 12, color: colores.textoTenue, letterSpacing: 0.4, textTransform: 'uppercase' },
   filaValor: { fontSize: 15, fontWeight: '600', marginTop: 2 },
+  bloqueBarra: { gap: 6, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colores.bordeSuave },
+  cabeceraBarra: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  porcentaje: { fontSize: 22, fontWeight: '800' },
+  faltan: { fontSize: 13, lineHeight: 18, color: colores.amarilloTexto },
   barra: { height: 10, borderRadius: 5, backgroundColor: colores.grisFondo, overflow: 'hidden' },
   barraRelleno: { height: 10, borderRadius: 5, backgroundColor: colores.primario },
   progresoTexto: { fontSize: 13, color: colores.textoSecundario },
