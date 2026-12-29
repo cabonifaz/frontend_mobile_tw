@@ -43,6 +43,7 @@ export default function PantallaConfiguraciones() {
   const [descargando, setDescargando] = useState(false);
   const [progreso, setProgreso] = useState<ProgresoDescarga | null>(null);
   const [resultado, setResultado] = useState<ResultadoPreparacion | null>(null);
+  const [abierto, setAbierto] = useState(false);
   const [verificado, setVerificado] = useState<EstadoDescarga | null>(null);
   const [, setRefresco] = useState(0);
 
@@ -83,70 +84,88 @@ export default function PantallaConfiguraciones() {
       </View>
 
       <View style={estilos.tarjeta} testID="config-sin-senal">
-        <View style={estilos.cabeceraTarjeta}>
+        <Pressable
+          onPress={() => setAbierto((v) => !v)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: abierto }}
+          accessibilityLabel={`Trabajar sin señal, ${estado ? `${estado.porcentaje}% listo` : 'revisando'}. ${abierto ? 'Toca para cerrar' : 'Toca para ver'}`}
+          testID="config-sin-senal-cabecera"
+          style={({ pressed }) => [estilos.cabeceraTarjeta, pressed && { opacity: 0.8 }]}
+        >
           <View style={estilos.icono} accessibilityElementsHidden>
             <Ionicons name="cloud-download-outline" size={24} color={colores.primario} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={estilos.tituloTarjeta}>Trabajar sin señal</Text>
-            <Text style={estilos.detalle}>La app baja sola lo necesario para trabajar en planta sin internet. Aquí ves cuánto ya está en tu teléfono.</Text>
+            <Text style={estilos.detalle}>
+              {estado ? (estado.porcentaje >= 100 ? 'Todo listo en tu teléfono' : `${estado.porcentaje}% listo · falta ${estado.faltantes.length}`) : 'Revisando lo guardado…'}
+            </Text>
           </View>
-        </View>
+          {estado && <Text style={[estilos.porcentajeCabecera, { color: estado.porcentaje >= 100 ? colores.verde : estado.porcentaje >= 60 ? colores.primario : colores.naranja }]}>{estado.porcentaje}%</Text>}
+          <Ionicons name={abierto ? 'chevron-up' : 'chevron-down'} size={22} color={colores.textoTenue} />
+        </Pressable>
 
-        <BarraListo estado={estado} />
+        {abierto && (
+          <View style={{ marginTop: 4 }}>
+            <Text style={estilos.nota}>La app baja sola lo necesario para trabajar en planta sin internet. Aquí ves cuánto ya está en tu teléfono.</Text>
 
-        <Fila etiqueta="Conexión" valor={enLinea ? 'En línea' : 'Sin conexión'} tono={enLinea ? 'ok' : 'alerta'} />
-        <Fila
-          etiqueta="Última descarga de hoy"
-          valor={descarga ? `${descarga.hora} · ${descarga.ordenes} órdenes · ${descarga.equipos} equipos` : 'Aún no se descargó hoy'}
-          tono={descarga ? (descarga.omitidos > 0 ? 'alerta' : 'ok') : 'alerta'}
-        />
-        <Fila etiqueta="Guardado en el teléfono por enviar" valor={porEnviar === 0 ? 'Nada pendiente' : `${porEnviar} registro${porEnviar === 1 ? '' : 's'}`} tono={porEnviar === 0 ? 'ok' : 'alerta'} ultima />
+            <BarraListo estado={estado} />
 
-        <View style={{ gap: 10, marginTop: 14 }}>
-          <Boton
-            titulo={estado && estado.porcentaje >= 100 ? 'Verificar y actualizar' : 'Completar descarga'}
-            onPress={() => void descargar()}
-            cargando={descargando}
-            deshabilitado={!enLinea}
-          />
-          {!enLinea && !descargando && <Aviso tipo="error" mensaje="Sin conexión: necesitas señal para descargar. Hazlo antes de salir a planta, con buena señal." />}
+            <Fila etiqueta="Conexión" valor={enLinea ? 'En línea' : 'Sin conexión'} tono={enLinea ? 'ok' : 'alerta'} />
+            <Fila
+              etiqueta="Última descarga de hoy"
+              valor={descarga ? `${descarga.hora} · ${descarga.ordenes} órdenes · ${descarga.equipos} equipos` : 'Aún no se descargó hoy'}
+              tono={descarga ? (descarga.omitidos > 0 ? 'alerta' : 'ok') : 'alerta'}
+            />
+            <Fila etiqueta="Guardado en el teléfono por enviar" valor={porEnviar === 0 ? 'Nada pendiente' : `${porEnviar} registro${porEnviar === 1 ? '' : 's'}`} tono={porEnviar === 0 ? 'ok' : 'alerta'} ultima />
 
-          {descargando && progreso && (
-            <View style={{ gap: 6 }} accessibilityLiveRegion="polite" testID="config-progreso">
-              <View style={estilos.barra}>
-                <View style={[estilos.barraRelleno, { width: `${avance}%` }]} />
-              </View>
-              <Text style={estilos.progresoTexto}>
-                {avance}% · {progreso.texto}
-              </Text>
+            <View style={{ gap: 10, marginTop: 14 }}>
+              <Boton
+                titulo={estado && estado.porcentaje >= 100 ? 'Verificar y actualizar' : 'Completar descarga'}
+                onPress={() => void descargar()}
+                cargando={descargando}
+                deshabilitado={!enLinea}
+              />
+              {!enLinea && !descargando && <Aviso tipo="error" mensaje="Sin conexión: necesitas señal para descargar. Hazlo antes de salir a planta, con buena señal." />}
+
+              {descargando && progreso && (
+                <View style={{ gap: 6 }} accessibilityLiveRegion="polite" testID="config-progreso">
+                  <View style={estilos.barra}>
+                    <View style={[estilos.barraRelleno, { width: `${avance}%` }]} />
+                  </View>
+                  <Text style={estilos.progresoTexto}>
+                    {avance}% · {progreso.texto}
+                  </Text>
+                </View>
+              )}
+
+              {resultado && <Resultado resultado={resultado} verificado={verificado} />}
+            </View>
+
+          {enLinea && porEnviar > 0 && (
+            <View style={{ marginTop: 16 }}>
+              <Text style={estilos.subtitulo}>Lo guardado en el teléfono</Text>
+              <Text style={estilos.nota}>Lo que registraste sin señal se envía solo; también puedes enviarlo ahora.</Text>
+              {token ? <BotonEnviarAhora token={token} idUsuario={idUsuario} onTerminado={() => setRefresco((n) => n + 1)} /> : null}
             </View>
           )}
 
-          {resultado && <Resultado resultado={resultado} verificado={verificado} />}
-        </View>
-      </View>
-
-      {enLinea && porEnviar > 0 && (
-        <View style={{ marginTop: 16 }}>
-          <Text style={estilos.subtitulo}>Lo guardado en el teléfono</Text>
-          <Text style={estilos.nota}>Lo que registraste sin señal se envía solo; también puedes enviarlo ahora.</Text>
-          {token ? <BotonEnviarAhora token={token} idUsuario={idUsuario} onTerminado={() => setRefresco((n) => n + 1)} /> : null}
-        </View>
-      )}
-
-      <View style={estilos.lista}>
-        <Text style={estilos.subtitulo}>Qué se descarga</Text>
-        {LO_QUE_SE_DESCARGA.map((t) => (
-          <View key={t} style={estilos.item}>
-            <Ionicons name="checkmark-circle-outline" size={18} color={colores.primario} style={{ marginTop: 1 }} />
-            <Text style={estilos.itemTexto}>{t}</Text>
+          <View style={estilos.lista}>
+            <Text style={estilos.subtitulo}>Qué se descarga</Text>
+            {LO_QUE_SE_DESCARGA.map((t) => (
+              <View key={t} style={estilos.item}>
+                <Ionicons name="checkmark-circle-outline" size={18} color={colores.primario} style={{ marginTop: 1 }} />
+                <Text style={estilos.itemTexto}>{t}</Text>
+              </View>
+            ))}
+            <Text style={estilos.nota}>
+              La descarga es automática: se hace sola al abrir la app con señal, al volver la señal y cuando cambia tu agenda. El botón es una ayuda extra para comprobar que todo esté listo antes de salir a planta. Lo descargado se borra al cerrar sesión.
+            </Text>
           </View>
-        ))}
-        <Text style={estilos.nota}>
-          La descarga es automática: se hace sola al abrir la app con señal, al volver la señal y cuando cambia tu agenda. El botón es una ayuda extra para comprobar que todo esté listo antes de salir a planta. Lo descargado se borra al cerrar sesión.
-        </Text>
+          </View>
+        )}
       </View>
+
     </Pantalla>
   );
 }
@@ -230,7 +249,8 @@ const estilos = StyleSheet.create({
   barraTitulo: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
   tituloPantalla: { fontSize: 26, fontWeight: '700', color: colores.titulo },
   tarjeta: { backgroundColor: colores.tarjeta, borderRadius: radios.tarjeta, borderWidth: 1, borderColor: colores.bordeSuave, padding: 16 },
-  cabeceraTarjeta: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  cabeceraTarjeta: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  porcentajeCabecera: { fontSize: 18, fontWeight: '800' },
   icono: { width: 44, height: 44, borderRadius: 22, backgroundColor: colores.primarioSuave, alignItems: 'center', justifyContent: 'center' },
   tituloTarjeta: { fontSize: 18, fontWeight: '700', color: colores.titulo },
   detalle: { fontSize: 14, color: colores.textoSecundario, marginTop: 2, lineHeight: 20 },

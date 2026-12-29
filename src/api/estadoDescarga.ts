@@ -11,7 +11,8 @@ import { type ServicioProgramado } from './servicios';
  *   · generales ... agenda, catálogos, jornada, resumen del menú, correlativos, evaluaciones, viáticos y gastos, procedimientos;
  *   · por orden ... detalle, checklist, llegada, demoras, objetivos y datos del equipo nuevo (las órdenes de hoy, en curso y próximos días que baja la descarga, según la agenda guardada);
  *   · por equipo .. trabajo, cabecera del informe, fotos y correlativo (los equipos de los objetivos guardados, con el mismo tope que la descarga).
- * Los ensayos no cuentan: el servidor solo los entrega con las variables ambientales guardadas. Un dato que el servidor niega tampoco se puede bajar, y quedará como faltante.
+ * Los ensayos no cuentan: el servidor solo los entrega con las variables ambientales guardadas. El correlativo solo cuenta en los equipos ya iniciados (en ejecución, pausados o completados):
+ * con el equipo sin iniciar el servidor responde «Primero inicia el trabajo en este equipo» y no hay nada que bajar. Un dato que el servidor niega tampoco se puede bajar, y quedará como faltante.
  * Los equipos de una orden solo se conocen cuando sus objetivos ya están guardados: mientras no, esos equipos no suman al total (los objetivos faltantes sí aparecen).
  */
 export type GrupoRecurso = 'general' | 'orden' | 'equipo';
@@ -127,7 +128,9 @@ export async function medirDescarga(idUsuario: number, hoy: string = fechaLimaHo
       await agregar('equipo', `${quien} · trabajo`, { nombre: `trabajo.${o.idOs}.${eq.idOsEquipo}` });
       await agregar('equipo', `${quien} · cabecera del informe`, { nombre: `informe.${o.idOs}.${eq.idOsEquipo}` });
       await agregar('equipo', `${quien} · fotos`, { nombre: `evidencias.${o.idOs}.${eq.idOsEquipo}` });
-      await agregar('equipo', `${quien} · correlativo`, { nombre: `correlativo.solicitud.${o.idOs}.${eq.idOsEquipo}` });
+      if (['en_ejecucion', 'pausado', 'completado'].includes(eq.estado)) {
+        await agregar('equipo', `${quien} · correlativo`, { nombre: `correlativo.solicitud.${o.idOs}.${eq.idOsEquipo}` });
+      }
     }
   }
   return resumirRecursos(recursos, ordenes.length, equiposContados);

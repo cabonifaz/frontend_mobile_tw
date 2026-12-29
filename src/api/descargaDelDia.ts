@@ -130,13 +130,16 @@ export async function precargarEquipo(token: string, idUsuario: number, idOs: nu
   await Promise.all(pedidos.map((p) => p().catch(() => undefined)));
 }
 
-/** Lo de UN equipo para trabajar sin señal, todo a la vez; los ensayos al final (el servidor solo los entrega con variables guardadas, por eso no cuentan como omitidos). */
+/**
+ * Lo de UN equipo para trabajar sin señal, todo a la vez; los ensayos al final. Ni los ensayos ni el correlativo cuentan como omitidos: el servidor solo entrega los ensayos con las variables
+ * guardadas y el correlativo con el equipo ya iniciado (si no, responde «Primero inicia el trabajo en este equipo»). Ambos se guardan cuando el equipo se abre con señal (`precargarEquipo`).
+ */
 async function bajarEquipo(token: string, idUsuario: number, idOs: number, idOsEquipo: number, intentar: <T>(pedir: () => Promise<T>, contarOmitido?: boolean) => Promise<T | null>): Promise<void> {
   await Promise.all([
     intentar(() => obtenerTrabajoEquipoConRespaldo(token, idUsuario, idOs, idOsEquipo, true)),
     intentar(() => obtenerCabeceraInformeConRespaldo(token, idUsuario, idOs, idOsEquipo, true)),
     intentar(() => obtenerEvidenciasConRespaldo(token, idUsuario, idOs, idOsEquipo, true)),
-    intentar(() => obtenerSolicitudConRespaldo(token, idUsuario, idOs, idOsEquipo)),
+    intentar(() => obtenerSolicitudConRespaldo(token, idUsuario, idOs, idOsEquipo), false),
   ]);
   await intentar(() => obtenerEnsayosConRespaldo(token, idUsuario, idOs, idOsEquipo), false);
 }
