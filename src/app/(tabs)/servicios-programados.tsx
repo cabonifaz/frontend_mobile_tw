@@ -1,19 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
+import { obtenerEvaluaciones, type Evaluacion } from '@/api/evaluaciones';
 import { fijarVisita } from '@/api/visita';
 import { obtenerServiciosProgramadosConRespaldo, type FiltroServicios, type ServicioProgramado } from '@/api/servicios';
 import { Aviso } from '@/componentes/Aviso';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
+import { TarjetaEvaluacion } from '@/componentes/TarjetaEvaluacion';
 import { TarjetaServicio } from '@/componentes/TarjetaServicio';
+import { useAccionesEvaluaciones } from '@/hooks/useAccionesEvaluaciones';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { contarServicios, etiquetaDia, fechaLimaHoy, filtrarServicios, textoServicios } from '@/utilidades/agenda';
+import { aplicarAccionesPendientes, buscarEvaluaciones, contarEvaluaciones, filtrarEvaluaciones, ordenarEvaluaciones, sumarContadores } from '@/utilidades/evaluaciones';
 
 /**
  * HU-03 — Agenda de Servicios Programados.
@@ -26,6 +30,9 @@ import { contarServicios, etiquetaDia, fechaLimaHoy, filtrarServicios, textoServ
  *  - El estado sale de la confirmación del cliente y de la fecha programada en la intranet (HU-36/38): PENDIENTE hasta que el cliente acepta (o si es de una
  *    fecha posterior), LISTO cuando aceptó y llegó el día del servicio, y BLOQUEADO si hay un bloqueo. Si se reprograma la fecha, cambia solo.
  *  - «Todos» ordena del servicio más reciente al más antiguo.
+ * M18: las evaluaciones de Servicio Técnico del técnico (responsable o apoyo) salen arriba como tarjetas moradas (en curso primero, luego por fecha), respetan los filtros
+ *    y la búsqueda (por N° de evaluación, RQ o cliente, local) y suman a los contadores. Se abren en `/evaluacion`; iniciar y finalizar funcionan sin señal.
+ *    Si solo falla la carga de evaluaciones, la lista de OS no se cae.
  * Se abre desde el menú: "Servicios Programados", "Ruta del Día" (filtro Hoy) o el banner "Próximo Hit".
  */
 const filtrosBase: { id: FiltroServicios; texto: string }[] = [
@@ -80,11 +87,42 @@ export default function PantallaServiciosProgramados() {
     busqueda,
   );
 
+  // Evaluaciones (M18): se piden aparte y una sola vez (la búsqueda se resuelve aquí). Si falla su carga, la agenda de OS sigue igual.
+  const evaluacionesConsulta = useConsulta(async (token): Promise<Evaluacion[]> => {
+    try {
+      return await obtenerEvaluaciones(token, usuario?.idUsuario ?? 0);
+    } catch {
+      return [];
+    }
+  });
+  const recargarEvaluaciones = evaluacionesConsulta.recargar;
+  const primeraVez = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      // Al volver del detalle de una evaluación se relee (iniciada, finalizada o reprogramada)
+      if (primeraVez.current) {
+        primeraVez.current = false;
+        return;
+      }
+      void recargarEvaluaciones();
+    }, [recargarEvaluaciones]),
+  );
+  const accionesPendientes = useAccionesEvaluaciones(usuario?.idUsuario);
+  const recargarTodo = useCallback(async () => {
+    await Promise.all([recargar(), recargarEvaluaciones()]);
+  }, [recargar, recargarEvaluaciones]);
+
   const cargo = nombreDeCodigo(datos?.cargos, usuario?.cargo) ?? usuario?.cargo ?? 'Técnico de Campo';
   const hoy = fechaLimaHoy();
   const todos: ServicioProgramado[] = useMemo(() => datos?.servicios ?? [], [datos]);
-  const contadores = useMemo(() => contarServicios(todos, hoy), [todos, hoy]);
+  const evaluacionesTodas = useMemo(
+    () => buscarEvaluaciones(aplicarAccionesPendientes(evaluacionesConsulta.datos ?? [], accionesPendientes), busqueda),
+    [evaluacionesConsulta.datos, accionesPendientes, busqueda],
+  );
+  const contadores = useMemo(() => sumarContadores(contarServicios(todos, hoy), contarEvaluaciones(evaluacionesTodas, hoy)), [todos, evaluacionesTodas, hoy]);
   const servicios = useMemo(() => filtrarServicios(todos, filtro, hoy), [todos, filtro, hoy]);
+  const evaluaciones = useMemo(() => ordenarEvaluaciones(filtrarEvaluaciones(evaluacionesTodas, filtro, hoy)), [evaluacionesTodas, filtro, hoy]);
+  const totalVisible = servicios.length + evaluaciones.length;
 
   const mostrarEnCurso = contadores.enCurso > 0 || filtro === 'en_ejecucion';
   const filtros = mostrarEnCurso ? [...filtrosBase, filtroEnCurso] : filtrosBase;
@@ -105,7 +143,7 @@ export default function PantallaServiciosProgramados() {
         contentContainerStyle={[estilos.contenido, { paddingHorizontal: d.margen, maxWidth: d.anchoMaximo }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={recargando} onRefresh={recargar} colors={[colores.primario]} />}
+        refreshControl={<RefreshControl refreshing={recargando || evaluacionesConsulta.recargando} onRefresh={recargarTodo} colors={[colores.primario]} />}
       >
         <View style={estilos.tituloFila}>
           <Pressable onPress={() => router.back()} hitSlop={12} accessibilityRole="button" accessibilityLabel="Volver al menú">
@@ -163,7 +201,7 @@ export default function PantallaServiciosProgramados() {
 
         {filtro === 'hoy' && !cargando && !error && (
           <Text style={estilos.diaHoy} testID="dia-hoy">
-            {etiquetaDia(hoy)} · {textoServicios(servicios.length)}
+            {etiquetaDia(hoy)} · {textoServicios(totalVisible)}
           </Text>
         )}
 
@@ -171,7 +209,7 @@ export default function PantallaServiciosProgramados() {
           <ActivityIndicator color={colores.primario} style={{ marginTop: 32 }} />
         ) : error ? (
           <Aviso tipo="error" mensaje={error} />
-        ) : servicios.length === 0 ? (
+        ) : totalVisible === 0 ? (
           <View style={estilos.vacio}>
             <Ionicons name="calendar-clear-outline" size={40} color={colores.textoTenue} />
             <Text style={estilos.vacioTitulo}>{busqueda ? 'Sin resultados' : vacios[filtro].titulo}</Text>
@@ -181,6 +219,13 @@ export default function PantallaServiciosProgramados() {
           </View>
         ) : (
           <View style={{ gap: 16 }}>
+            {evaluaciones.map((e) => (
+              <TarjetaEvaluacion
+                key={`ev-${e.idEvaluacion}`}
+                evaluacion={e}
+                onAbrir={() => router.push({ pathname: '/evaluacion', params: { id: String(e.idEvaluacion) } })}
+              />
+            ))}
             {servicios.map((s) => (
               <TarjetaServicio key={`${s.idOs}-${s.idProgramacion ?? ''}`} servicio={s} onVerDetalle={() => void verDetalle(s)} />
             ))}

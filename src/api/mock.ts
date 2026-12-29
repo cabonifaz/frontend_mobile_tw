@@ -3,6 +3,7 @@ import type { DatosIngreso, SesionIniciada } from './autenticacion';
 import type { ItemCatalogo } from './catalogos';
 import type { MisDatos } from './usuario';
 import type { ResumenMenu } from './menu';
+import type { AccionEvaluacion, Evaluacion, ResultadoCambioEvaluacion } from './evaluaciones';
 import type {
   ChecklistSalida,
   CodigoManual,
@@ -410,5 +411,43 @@ export const mockPresalida = {
     if (!c.puedeIniciar) throw new ErrorApi(c.salidaMensaje ?? `No puedes iniciar el traslado. Faltan: ${c.faltantes.join(', ')}.`, 400, 1);
     estadoDemo(idOs).estadoOs = 'en_ruta';
     return { mensaje: 'Traslado iniciado. ¡Buen viaje!', checklist: checklistDemo(idOs) };
+  },
+};
+
+/** M18 (modo demo): evaluaciones del técnico en memoria; Iniciar y Finalizar cambian su estado (finalizada sale de la lista). */
+const evaluacionesDemo: Evaluacion[] = [
+  {
+    idEvaluacion: 9001, numeroEvaluacion: 'EV-0001-2026', numeroRq: 'RQ-000250', cliente: 'Alicorp S.A.A.', sede: 'Planta Callao', direccion: 'Av. Argentina 4793, Callao',
+    recojoEquipos: false, fechaEvaluacion: fechaRelativa(0), estado: 'programada', rol: 'responsable', responsable: 'Carlos Quispe', apoyo: 'Luis Ramos',
+    observaciones: 'Revisar el estado de las celdas y el indicador antes de cotizar.', iniciadaEn: null,
+    equipos: [
+      { idEquipo: 1, codigoTw: 'TW-0101', codigoCliente: 'BAL-14', nombre: 'Balanza de plataforma', marca: 'Mettler Toledo', modelo: 'IND231', numSerie: 'B123456' },
+      { idEquipo: 2, codigoTw: 'TW-0102', codigoCliente: null, nombre: 'Balanza de mesa', marca: 'Ohaus', modelo: 'Ranger 3000', numSerie: null },
+    ],
+  },
+  {
+    idEvaluacion: 9002, numeroEvaluacion: 'EV-0002-2026', numeroRq: 'RQ-000251', cliente: 'Backus y Johnston', sede: 'Planta Ate', direccion: null,
+    recojoEquipos: true, fechaEvaluacion: fechaRelativa(3), estado: 'programada', rol: 'apoyo', responsable: 'Jhonny Iparraguirre', apoyo: 'Carlos Quispe',
+    observaciones: null, iniciadaEn: null,
+    equipos: [{ idEquipo: 3, codigoTw: 'TW-0230', codigoCliente: 'CAM-02', nombre: 'Balanza de camiones', marca: 'Cardinal', modelo: null, numSerie: 'C778' }],
+  },
+];
+
+export const mockEvaluaciones = {
+  async listar(): Promise<Evaluacion[]> {
+    await esperar(400);
+    return evaluacionesDemo.map((e) => ({ ...e }));
+  },
+  async cambiar(idEvaluacion: number, accion: AccionEvaluacion): Promise<ResultadoCambioEvaluacion> {
+    await esperar(300);
+    const i = evaluacionesDemo.findIndex((e) => e.idEvaluacion === idEvaluacion);
+    if (i < 0) throw new ErrorApi('La evaluación ya no está asignada a tu usuario.', 400, 1);
+    if (accion === 'iniciar') {
+      evaluacionesDemo[i] = { ...evaluacionesDemo[i], estado: 'en_ejecucion', iniciadaEn: new Date().toISOString().slice(0, 19) };
+      return { idEvaluacion, estado: 'en_ejecucion' };
+    }
+    if (evaluacionesDemo[i].estado !== 'en_ejecucion') throw new ErrorApi('Primero inicia la evaluación.', 400, 1);
+    evaluacionesDemo.splice(i, 1);
+    return { idEvaluacion, estado: 'finalizada' };
   },
 };

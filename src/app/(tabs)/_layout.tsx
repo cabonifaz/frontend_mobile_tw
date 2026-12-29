@@ -33,6 +33,8 @@ export default function LayoutPestanas() {
   // Pantallas de la ruta del técnico que no tienen botón propio: marcan la pestaña "Menú".
   const enServicios = [
     '/servicios-programados',
+    // Evaluaciones de Servicio Técnico (M18): detalle desde Servicios Programados
+    '/evaluacion',
     '/detalle-servicio',
     '/checklist-salida',
     '/demoras',
@@ -231,6 +233,11 @@ export default function LayoutPestanas() {
       <Tabs.Screen
         name="servicios-programados"
         options={{ title: 'Servicios Programados', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+      />
+      {/* M18: detalle de una evaluación de Servicio Técnico (se entra desde la agenda). */}
+      <Tabs.Screen
+        name="evaluacion"
+        options={{ title: 'Evaluación', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
       />
       {/* HU-04: detalle del servicio y checklist de pre-salida (se entra desde la agenda). */}
       <Tabs.Screen

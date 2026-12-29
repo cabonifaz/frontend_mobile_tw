@@ -6,6 +6,7 @@ import { obtenerCatalogo } from './catalogos';
 import { ErrorApi } from './cliente';
 import { obtenerSolicitudConRespaldo, obtenerTicketsConRespaldo } from './correlativos';
 import { obtenerEnsayosConRespaldo } from './ensayos';
+import { obtenerEvaluaciones } from './evaluaciones';
 import { obtenerEvidenciasConRespaldo } from './evidencias';
 import { obtenerCabeceraInformeConRespaldo } from './informe';
 import { obtenerJornadaConRespaldo } from './jornada';
@@ -216,6 +217,8 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
       intentar(() => obtenerJornadaConRespaldo(token, idUsuario)),
       intentar(() => conRespaldo(idUsuario, 'menu.resumen', () => obtenerResumenMenu(token))),
       intentar(() => obtenerTicketsConRespaldo(token, idUsuario, 'todos')),
+      // Evaluaciones de Servicio Técnico (M18): se ven en la agenda e inician / finalizan sin señal (colaEvaluaciones)
+      intentar(() => obtenerEvaluaciones(token, idUsuario)),
       // Viáticos y gastos: se ven y se rinden sin señal (los gastos nuevos quedan en colaGastos)
       intentar(() => obtenerViaticos(token, idUsuario)),
       intentar(() => obtenerConceptosGasto(token, idUsuario)),
