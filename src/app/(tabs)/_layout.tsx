@@ -77,7 +77,7 @@ export default function LayoutPestanas() {
     '/constancia',
     '/constancia-formato-fisico',
   ].includes(pathname);
-  const enCuenta = pathname === '/mi-cuenta';
+  const enCuenta = pathname === '/mi-cuenta' || pathname === '/configuraciones';
   // HU-19: la fuente consultada y los guardados del asistente marcan la pestaña "Asistente".
   const enAsistente = ['/asistente-fuente', '/asistente-guardados'].includes(pathname);
   // Jefatura entra al Asistente IA desde la tarjeta del menú (su barra no tiene pestaña Asistente): ahí queda marcada la pestaña Menú.
@@ -227,6 +227,11 @@ export default function LayoutPestanas() {
       <Tabs.Screen
         name="mi-cuenta"
         options={{ title: 'Mi cuenta', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+      />
+      {/* Configuraciones: descarga para trabajar sin señal (se entra desde Perfil o desde el menú). */}
+      <Tabs.Screen
+        name="configuraciones"
+        options={{ title: 'Configuraciones', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
       />
       {/* HU-03: sin botón propio en la barra (se entra desde el menú).
           No se usa href: null porque en SDK 58 eso deja la pantalla inaccesible. */}

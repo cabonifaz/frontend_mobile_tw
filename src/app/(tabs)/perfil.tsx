@@ -13,7 +13,7 @@ import { colores, radios } from '@/tema/colores';
 /**
  * Pestaña Perfil (HU-02). Solo tres opciones:
  *   - Mi cuenta ........ datos del técnico y cambio de contraseña (/mi-cuenta).
- *   - Configuraciones .. módulo de configuraciones (próxima historia).
+ *   - Configuraciones .. «Trabajar sin señal»: descarga lo necesario para la contingencia (/configuraciones).
  *   - Salir de la app .. cierra la sesión en el servidor y en el equipo; la navegación pasa sola al login.
  * Progreso Guardado y Sincronización NO van aquí (Progreso Guardado se abre desde el Menú).
  */
@@ -63,7 +63,7 @@ export default function PantallaPerfil() {
           <Opcion
             icono="settings-outline"
             titulo="Configuraciones"
-            onPress={() => router.push({ pathname: '/modulo/[id]', params: { id: 'configuracion' } })}
+            onPress={() => router.push('/configuraciones')}
             testID="perfil-configuraciones"
           />
         </View>

@@ -73,7 +73,7 @@ export const modulosMenu: ModuloMenu[] = [
     },
   },
   { id: 'progreso-guardado', titulo: 'Progreso Guardado', icono: { familia: 'ion', nombre: 'save-outline' }, ruta: '/progreso' }, // HU-21 (el contador sale del teléfono, no del servidor)
-  { id: 'configuracion', titulo: 'Configuraciones', icono: { familia: 'ion', nombre: 'settings-outline' }, ruta: null },
+  { id: 'configuracion', titulo: 'Configuraciones', icono: { familia: 'ion', nombre: 'settings-outline' }, ruta: '/configuraciones' }, // descarga para trabajar sin señal
   {
     id: 'asistente-ia',
     titulo: 'Asistente IA',

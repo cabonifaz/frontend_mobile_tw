@@ -167,18 +167,56 @@ async function enLotes<T>(items: readonly T[], tamano: number, trabajo: (item: T
  * Descarga lo del día si hace falta. Devuelve el marcador nuevo, o null si no hizo nada (ya estaba al día, sin conexión, demo o web).
  * Solo corre una a la vez.
  */
-export function descargarDelDia(token: string, idUsuario: number, forzar = false): Promise<MarcadorDescarga | null> {
+export function descargarDelDia(token: string, idUsuario: number, forzar = false, alProgresar?: (p: ProgresoDescarga) => void): Promise<MarcadorDescarga | null> {
   if (entorno.usarMock || Platform.OS === 'web' || !token || !idUsuario) return Promise.resolve(null);
   if (!enCurso) {
-    enCurso = ejecutar(token, idUsuario, forzar).finally(() => {
+    enCurso = ejecutar(token, idUsuario, forzar, alProgresar).finally(() => {
       enCurso = null;
     });
   }
   return enCurso;
 }
 
-async function ejecutar(token: string, idUsuario: number, forzar: boolean): Promise<MarcadorDescarga | null> {
+/** Avance de la descarga para la barra de Configuraciones: `hecho` de `total` pasos (la agenda, los datos generales y cada orden). */
+export interface ProgresoDescarga {
+  hecho: number;
+  total: number;
+  texto: string;
+}
+
+/** Resultado del botón «Descargar para trabajar sin señal» (Configuraciones). */
+export type ResultadoPreparacion =
+  /** Todo bajó. */
+  | { estado: 'completa'; marcador: MarcadorDescarga }
+  /** Bajó casi todo: el servidor negó o falló alguna petición (`marcador.omitidos`). */
+  | { estado: 'parcial'; marcador: MarcadorDescarga }
+  /** No había conexión, se perdió a la mitad o la agenda no se pudo bajar. */
+  | { estado: 'sin_senal' }
+  /** Modo demo, web o sin sesión: no hay nada que bajar. */
+  | { estado: 'no_disponible' };
+
+/**
+ * El técnico pide a mano la descarga para trabajar sin señal (contingencia): vuelve a bajar TODO lo del día sin esperar a que la agenda cambie.
+ * Si ya hay una descarga en marcha espera a que termine y luego corre la suya (forzada). Nunca lanza error.
+ */
+export async function prepararSinSenal(token: string, idUsuario: number, alProgresar?: (p: ProgresoDescarga) => void): Promise<ResultadoPreparacion> {
+  if (entorno.usarMock || Platform.OS === 'web' || !token || !idUsuario) return { estado: 'no_disponible' };
+  if (!leerEstadoConexion().enLinea) return { estado: 'sin_senal' };
+  if (enCurso) await enCurso.catch(() => null);
+  const marcador = await descargarDelDia(token, idUsuario, true, alProgresar);
+  if (!marcador) return { estado: 'sin_senal' };
+  return { estado: marcador.omitidos > 0 ? 'parcial' : 'completa', marcador };
+}
+
+async function ejecutar(token: string, idUsuario: number, forzar: boolean, alProgresar?: (p: ProgresoDescarga) => void): Promise<MarcadorDescarga | null> {
   const hoy = fechaLimaHoy();
+  let hecho = 0;
+  let total = 2;
+  const avanzar = (texto: string, pasos = 1) => {
+    hecho += pasos;
+    alProgresar?.({ hecho: Math.min(hecho, total), total, texto });
+  };
+  alProgresar?.({ hecho: 0, total, texto: 'Revisando tu agenda…' });
   try {
     if (!leerEstadoConexion().enLinea) return null; // sin señal no hay nada que bajar: se reintenta al volver
     const anterior = await leerMarcadorDescarga(idUsuario);
@@ -205,6 +243,8 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
     // La agenda no cambió desde la última descarga completa de hoy: no se vuelve a bajar nada (solo se anota la revisión para esperar otros 15 min)
     const ordenes = ordenesDelDia(agenda, hoy);
     const firma = firmaDeAgenda(ordenes);
+    total = 2 + ordenes.length;
+    avanzar('Agenda descargada');
     if (!forzar && anterior && anterior.fecha === hoy && anterior.omitidos === 0 && anterior.firma === firma) {
       await conRespaldo(idUsuario, CLAVE_MARCADOR, async () => ({ ...anterior, terminoEn: Date.now() }));
       return null;
@@ -228,6 +268,7 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
         if (!b.sinConexion) await sincronizarProcedimientos(token, b.datos);
       }),
     ]);
+    avanzar('Datos generales, procedimientos, viáticos y evaluaciones');
 
     // 3 y 4 · Orden por orden (las PRIMERAS, que son las que el técnico atenderá antes, quedan completas primero): su detalle, checklist, llegada, demoras y objetivos,
     // y enseguida el trabajo, ensayos, cabecera del informe, evidencias y correlativo de cada uno de sus equipos.
@@ -252,6 +293,7 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean): Prom
         }
       }
       await enLotes(propios, PARALELO, (e) => bajarEquipo(token, idUsuario, e.idOs, e.idOsEquipo, intentar));
+      avanzar(`Orden ${o.numeroOs} lista`);
     };
     const prioritarias = ordenes.slice(0, ORDENES_PRIORITARIAS);
     await enLotes(prioritarias, PARALELO, bajarOrden);
