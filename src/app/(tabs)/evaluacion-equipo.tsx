@@ -4,7 +4,7 @@ import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-ro
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorApi } from '@/api/cliente';
 import { cerrarEquipoEvaluacionProvisional, sincronizarEvaluacionEquipo } from '@/api/colaEvaluacionEquipo';
-import { finalizarEquipoEvaluacion } from '@/api/evaluacionEquipo';
+import { abrirInformeEvaluacion, finalizarEquipoEvaluacion, guardarCopiaPdfEvaluacion } from '@/api/evaluacionEquipo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { MarcoEvaluacionEquipo } from '@/componentes/MarcoEvaluacionEquipo';
@@ -52,6 +52,20 @@ export default function PantallaEvaluacionEquipo() {
     if (ruta) router.push(`${ruta}?id=${idEvaluacion}&equipo=${idEquipo}` as Href);
   }
 
+  const [abriendoPdf, setAbriendoPdf] = useState(false);
+  async function verPdf() {
+    if (!w.sesion) return;
+    setMensaje(null);
+    setAbriendoPdf(true);
+    try {
+      await abrirInformeEvaluacion(w.sesion.token, idEvaluacion, idEquipo);
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo abrir el informe.' });
+    } finally {
+      setAbriendoPdf(false);
+    }
+  }
+
   async function finalizar() {
     if (!t || !w.datosCola || !w.sesion) return;
     setMensaje(null);
@@ -67,6 +81,7 @@ export default function PantallaEvaluacionEquipo() {
       if (w.pendientes.length > 0) await sincronizarEvaluacionEquipo(w.sesion.token, w.idUsuario).catch(() => undefined);
       const r = await finalizarEquipoEvaluacion(w.sesion.token, idEvaluacion, idEquipo);
       setMensaje({ tipo: 'info', texto: `Informe de Evaluación generado${r.numero ? ` · ${r.numero}` : ''}.` });
+      void guardarCopiaPdfEvaluacion(w.sesion.token, idEvaluacion, idEquipo); // copia del PDF para verlo sin señal
       void w.recargar();
     } catch (e) {
       if (e instanceof ErrorApi && e.estadoHttp === 0) {
@@ -103,9 +118,16 @@ export default function PantallaEvaluacionEquipo() {
               <Ionicons name="checkmark-circle" size={22} color={colores.verdeEtiquetaTexto} />
               <Text style={estilos.generadoTexto}>Informe de Evaluación generado{t.informe.numero ? ` · ${t.informe.numero}` : ''}</Text>
             </View>
+          ) : null}
+          {t.informe?.generado ? (
+            <View style={{ marginBottom: 12 }}>
+              <Boton titulo="Ver informe PDF" cargando={abriendoPdf} onPress={() => void verPdf()} />
+            </View>
           ) : t.cierreProvisional ? (
             <View style={{ marginBottom: 12 }}>
               <Aviso mensaje="Cierre provisional guardado en el teléfono. El Informe de Evaluación se genera solo cuando vuelva la señal." />
+              <View style={{ height: 8 }} />
+              <Boton titulo="El informe se generará al volver la señal" variante="secundario" deshabilitado onPress={() => undefined} />
             </View>
           ) : !w.puedeRegistrar ? (
             <View style={{ marginBottom: 12 }}>

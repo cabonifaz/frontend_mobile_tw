@@ -550,6 +550,9 @@ export const mockEvaluacionEquipo = {
     estadoEquipoEvaluacion(idEvaluacion, idEquipo).fotos.add(c.codigo);
     return { idEvidencia: 1, estado: 'aprobada', motivoRechazo: null };
   },
+  async informePdf(): Promise<string> {
+    throw new ErrorApi('El informe en PDF se genera en el servidor: no está disponible en el modo demo.', 400, 1);
+  },
   async finalizar(idEvaluacion: number, idEquipo: number): Promise<ResultadoFinalizarEquipo> {
     await esperar(500);
     const s = estadoEquipoEvaluacion(idEvaluacion, idEquipo);

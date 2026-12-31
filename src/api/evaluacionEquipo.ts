@@ -1,7 +1,8 @@
 import { entorno } from '@/config/entorno';
-import { agregarArchivo } from './archivosLocales';
+import { agregarArchivo, sistemaArchivos } from './archivosLocales';
 import { solicitar, type EnvioDiferido } from './cliente';
 import { mockEvaluacionEquipo } from './mock';
+import { abrirPdf } from './procedimientos';
 import { conRespaldo, type ConRespaldo } from './respaldo';
 import type { Ubicacion } from './ruta';
 
@@ -11,6 +12,7 @@ import type { Ubicacion } from './ruta';
  *   GET  api/movil/evaluaciones/{idEvaluacion}/equipos/{idEquipo}/trabajo              → etapas, variables, ensayos, cabecera, fotos e informe del equipo
  *   PUT  …/variables-ambientales | …/ensayos | …/cabecera                               → guardan (el móvil nunca envía E ni EMP: los calcula el servidor)
  *   POST …/evidencias/{codigo} (multipart)                                                       → una foto del registro fotográfico (la del informe no existe en la evaluación)
+ *   GET  …/informe-pdf                                                                  → el Informe de Evaluación del equipo en PDF (solo con el informe generado; se guarda una copia en el teléfono)
  *   POST …/finalizar-equipo                                                             → Hard Stop + genera el Informe de Evaluación del equipo
  * Sin señal: lecturas con respaldo (`evaluacion.trabajo.{idEvaluacion}.{idEquipo}`) y escrituras en la cola `api/colaEvaluacionEquipo.ts`.
  */
@@ -273,4 +275,95 @@ export async function finalizarEquipoEvaluacion(token: string, idEvaluacion: num
   if (entorno.usarMock) return mockEvaluacionEquipo.finalizar(idEvaluacion, idEquipo);
   const r = await solicitar<ResultadoFinalizarEquipo>(`${base(idEvaluacion, idEquipo)}/finalizar-equipo`, { token, metodo: 'POST', cuerpo: {}, diferido });
   return r.datos ?? { generado: true, numero: null };
+}
+
+// ── PDF del Informe de Evaluación: copia local para verlo también sin señal ──
+const CARPETA_PDF = 'informes-evaluacion';
+const nombrePdf = (idEvaluacion: number, idEquipo: number) => `informe-evaluacion-${idEvaluacion}-${idEquipo}.pdf`;
+
+function archivoPdf(idEvaluacion: number, idEquipo: number) {
+  const f = sistemaArchivos();
+  if (!f) return null;
+  const dir = new f.Directory(f.Paths.document, CARPETA_PDF);
+  return { f, dir, archivo: new f.File(dir, nombrePdf(idEvaluacion, idEquipo)) };
+}
+
+/** Ruta de la copia del PDF guardada en el teléfono, o null si no hay. */
+export function rutaPdfEvaluacionLocal(idEvaluacion: number, idEquipo: number): string | null {
+  try {
+    const a = archivoPdf(idEvaluacion, idEquipo);
+    return a && a.archivo.exists && a.archivo.size > 0 ? a.archivo.uri : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Descarga el PDF del informe (el equipo debe tener el informe generado) y lo deja guardado en el teléfono. Devuelve su ruta. */
+export async function descargarPdfEvaluacion(token: string, idEvaluacion: number, idEquipo: number): Promise<string> {
+  if (entorno.usarMock) return mockEvaluacionEquipo.informePdf();
+  const a = archivoPdf(idEvaluacion, idEquipo);
+  if (!a) throw new Error('Esta versión de la app no puede guardar archivos. Instala la última.');
+  a.dir.create({ idempotent: true, intermediates: true });
+  try {
+    await a.f.File.downloadFileAsync(`${entorno.apiUrl}${base(idEvaluacion, idEquipo)}/informe-pdf`, a.archivo, { headers: { Authorization: `Bearer ${token}` }, idempotent: true });
+  } catch {
+    throw new Error('No se pudo descargar el informe en PDF. Verifica tu conexión e inténtalo de nuevo.');
+  }
+  if (!a.archivo.exists || a.archivo.size === 0) {
+    try {
+      a.archivo.delete();
+    } catch {
+      // nada que borrar
+    }
+    throw new Error('No se pudo descargar el informe en PDF. Inténtalo de nuevo.');
+  }
+  return a.archivo.uri;
+}
+
+/** La ruta del PDF para abrirlo: la copia del teléfono si ya está (un informe generado no cambia); si no, se descarga. Sin copia y sin señal avisa con claridad. */
+export async function obtenerPdfEvaluacion(token: string, idEvaluacion: number, idEquipo: number): Promise<string> {
+  const local = rutaPdfEvaluacionLocal(idEvaluacion, idEquipo);
+  if (local) return local;
+  try {
+    return await descargarPdfEvaluacion(token, idEvaluacion, idEquipo);
+  } catch {
+    throw new Error('No se pudo abrir el informe: no hay copia en el teléfono y no se pudo descargar. Con señal se descarga y queda guardado para verlo sin conexión.');
+  }
+}
+
+/** Guarda la copia del PDF sin molestar: si falla, el informe se descargará al abrirlo. */
+export async function guardarCopiaPdfEvaluacion(token: string, idEvaluacion: number, idEquipo: number): Promise<void> {
+  if (entorno.usarMock || rutaPdfEvaluacionLocal(idEvaluacion, idEquipo)) return;
+  try {
+    await descargarPdfEvaluacion(token, idEvaluacion, idEquipo);
+  } catch {
+    // se reintenta en la próxima descarga o al abrir el informe
+  }
+}
+
+/** Borra las copias de las evaluaciones que ya no están en la lista del técnico (`vigentes` = "idEvaluacion-idEquipo"). */
+export function limpiarPdfsEvaluacion(vigentes: ReadonlySet<string>): void {
+  try {
+    const f = sistemaArchivos();
+    if (!f) return;
+    const dir = new f.Directory(f.Paths.document, CARPETA_PDF);
+    if (!dir.exists) return;
+    for (const item of dir.list()) {
+      const m = /^informe-evaluacion-(\d+)-(\d+)\.pdf$/.exec(item.name);
+      if (m && !vigentes.has(`${m[1]}-${m[2]}`)) {
+        try {
+          item.delete();
+        } catch {
+          // se intentará la próxima vez
+        }
+      }
+    }
+  } catch {
+    // la limpieza nunca debe romper la descarga
+  }
+}
+
+/** Abre el PDF del Informe de Evaluación del equipo (copia del teléfono; si no hay, la descarga con señal). */
+export async function abrirInformeEvaluacion(token: string, idEvaluacion: number, idEquipo: number): Promise<void> {
+  await abrirPdf(await obtenerPdfEvaluacion(token, idEvaluacion, idEquipo));
 }

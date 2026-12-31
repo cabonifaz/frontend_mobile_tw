@@ -9,6 +9,7 @@ import {
   finalizarEquipoEvaluacion,
   guardarCabeceraEvaluacion,
   guardarEnsayosEvaluacion,
+  guardarCopiaPdfEvaluacion,
   guardarVariablesEvaluacion,
   type GuardarCabeceraEvaluacion,
   type GuardarEnsayosEvaluacion,
@@ -362,6 +363,7 @@ async function enviar(token: string, p: PendienteEvaluacionEquipo): Promise<void
     }
     case 'cierre':
       await finalizarEquipoEvaluacion(token, p.idEvaluacion, p.idEquipo, diferido);
+      void guardarCopiaPdfEvaluacion(token, p.idEvaluacion, p.idEquipo); // copia del informe para verlo sin señal
   }
 }
 

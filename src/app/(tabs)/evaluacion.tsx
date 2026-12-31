@@ -21,6 +21,7 @@ import { colores, radios } from '@/tema/colores';
 import { confirmar } from '@/utilidades/dialogos';
 import { ETIQUETA_ESTADO_EVALUACION, aplicarAccionesPendientes, textoRecojoEquipos, tituloEquipoEvaluacion } from '@/utilidades/evaluaciones';
 import { equiposConInforme } from '@/utilidades/evaluacionEquipo';
+import { abrirInformeEvaluacion } from '@/api/evaluacionEquipo';
 import { fechaHora, horaDe } from '@/utilidades/formato';
 
 /**
@@ -78,6 +79,16 @@ export default function PantallaEvaluacion() {
   const [ocupado, setOcupado] = useState(false);
   const [observacion, setObservacion] = useState('');
   const [mensaje, setMensaje] = useState<{ tipo: 'info' | 'error'; texto: string } | null>(null);
+
+  async function verInforme(idEquipo: number) {
+    if (!sesion) return;
+    setMensaje(null);
+    try {
+      await abrirInformeEvaluacion(sesion.token, idEvaluacion, idEquipo);
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo abrir el informe.' });
+    }
+  }
 
   async function ejecutar(accion: AccionEvaluacion) {
     if (!evaluacion || !sesion || !usuario) return;
@@ -224,6 +235,20 @@ export default function PantallaEvaluacion() {
                                   : `${eq.etapasConformes ?? 0} de 4 etapas conformes${enTelefono ? ' · cambios por enviar' : ''}`}
                             </Text>
                           )}
+                          {!!eq.informeGenerado && (
+                            <Pressable
+                              onPress={() => void verInforme(eq.idEquipo)}
+                              hitSlop={8}
+                              style={estilos.verInforme}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Ver informe PDF ${eq.numeroInforme ?? ''}`}
+                              testID={`ver-informe-${eq.idEquipo}`}
+                            >
+                              <Ionicons name="document-text-outline" size={16} color={colores.primarioOscuro} />
+                              <Text style={estilos.verInformeTexto}>Ver informe PDF{eq.numeroInforme ? ` · ${eq.numeroInforme}` : ''}</Text>
+                            </Pressable>
+                          )}
+                          {!eq.informeGenerado && cierre && <Text style={estilos.equipoDetalle}>El informe se generará al volver la señal</Text>}
                         </View>
                         {abre && <Ionicons name="chevron-forward" size={20} color={colores.textoTenue} />}
                       </View>
@@ -316,6 +341,8 @@ const estilos = StyleSheet.create({
   equipo: { paddingVertical: 2 },
   separador: { borderTopWidth: 1, borderTopColor: '#EEF2F7', marginTop: 10, paddingTop: 12 },
   equipoTitulo: { fontSize: 15, fontWeight: '700', color: colores.texto },
+  verInforme: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, alignSelf: 'flex-start', paddingVertical: 4 },
+  verInformeTexto: { fontSize: 13.5, fontWeight: '700', color: colores.primarioOscuro },
   equipoDetalle: { fontSize: 13, color: colores.textoSecundario, marginTop: 2 },
   equipoAvance: { fontSize: 12.5, fontWeight: '700', color: colores.primarioOscuro, marginTop: 4 },
   sinEquipos: { fontSize: 14, color: colores.textoSecundario },

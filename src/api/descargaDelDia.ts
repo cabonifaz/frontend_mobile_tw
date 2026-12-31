@@ -6,7 +6,7 @@ import { obtenerCatalogo } from './catalogos';
 import { ErrorApi } from './cliente';
 import { obtenerSolicitudConRespaldo, obtenerTicketsConRespaldo } from './correlativos';
 import { obtenerEnsayosConRespaldo } from './ensayos';
-import { obtenerTrabajoEvaluacionConRespaldo } from './evaluacionEquipo';
+import { guardarCopiaPdfEvaluacion, limpiarPdfsEvaluacion, obtenerTrabajoEvaluacionConRespaldo } from './evaluacionEquipo';
 import { obtenerEvaluaciones } from './evaluaciones';
 import { obtenerEvidenciasConRespaldo } from './evidencias';
 import { obtenerCabeceraInformeConRespaldo } from './informe';
@@ -279,8 +279,14 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean, alPro
     if (equiposEvaluacion.length > 0) {
       total += 1;
       await enLotes(equiposEvaluacion, PARALELO, async (q) => {
-        await intentar(() => obtenerTrabajoEvaluacionConRespaldo(token, idUsuario, q.idEvaluacion, q.idEquipo));
+        await intentar(async () => {
+          const r = await obtenerTrabajoEvaluacionConRespaldo(token, idUsuario, q.idEvaluacion, q.idEquipo);
+          // Con el informe ya generado se deja el PDF en el teléfono para verlo sin señal
+          if (!r.sinConexion && r.datos.informe?.generado) await guardarCopiaPdfEvaluacion(token, q.idEvaluacion, q.idEquipo);
+        });
       });
+      // Los PDF de evaluaciones que ya no están en la lista se borran
+      limpiarPdfsEvaluacion(new Set(equiposEvaluacion.map((q) => `${q.idEvaluacion}-${q.idEquipo}`)));
       avanzar('Equipos de las evaluaciones');
     }
 

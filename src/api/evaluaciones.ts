@@ -28,6 +28,8 @@ export interface EquipoEvaluacion {
   etapasConformes?: number;
   /** El Informe de Evaluación de este equipo ya se generó. Un back anterior no lo envía. */
   informeGenerado?: boolean;
+  /** IE-####-AAAA del Informe de Evaluación ya generado. */
+  numeroInforme?: string | null;
 }
 
 export interface Evaluacion {
