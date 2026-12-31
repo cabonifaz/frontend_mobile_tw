@@ -1,0 +1,174 @@
+import type { PendienteEvaluacionEquipo } from '@/api/colaEvaluacionEquipo';
+import type {
+  CabeceraEvaluacion,
+  EtapaEvaluacion,
+  EstadoComponente,
+  FotoEvaluacion,
+  GuardarCabeceraEvaluacion,
+  GuardarEnsayosEvaluacion,
+  GuardarVariablesEvaluacion,
+  TrabajoEvaluacionEquipo,
+} from '@/api/evaluacionEquipo';
+import { fechaLimaHoy } from './agenda';
+
+/**
+ * M18 — Reglas del trabajo por equipo de una evaluación que se resuelven en la app (funciones puras): lo guardado en el teléfono se superpone al último dato descargado
+ * para que las pantallas lo muestren como si ya estuviera en el servidor (que vuelve a calcular y decidir todo al recibirlo).
+ */
+
+export const MIN_TEXTO_RESULTADO = 10;
+export const MAX_TEXTO_LARGO = 1500;
+export const MAX_CELDAS = 12;
+
+/** Fotos del registro fotográfico cuando todavía no se descargó la lista del servidor. La foto del informe no existe en la evaluación. */
+export const FOTOS_POR_DEFECTO: FotoEvaluacion[] = [
+  { codigo: 'placa', nombre: 'Placa de identificación', descripcion: 'Especificaciones del equipo', obligatoria: true, estado: 'pendiente', idEvidencia: null, capturadaEn: null },
+  { codigo: 'inicial', nombre: 'Estado inicial', descripcion: 'Cómo llegó el equipo', obligatoria: true, estado: 'pendiente', idEvidencia: null, capturadaEn: null },
+  { codigo: 'desmontaje', nombre: 'Desmontaje', descripcion: 'Partes desmontadas', obligatoria: false, estado: 'pendiente', idEvidencia: null, capturadaEn: null },
+  { codigo: 'abierto', nombre: 'Interior', descripcion: 'Interior del equipo', obligatoria: false, estado: 'pendiente', idEvidencia: null, capturadaEn: null },
+  { codigo: 'prueba', nombre: 'Prueba', descripcion: 'Equipo con pesas patrón', obligatoria: false, estado: 'pendiente', idEvidencia: null, capturadaEn: null },
+  { codigo: 'final', nombre: 'Estado final', descripcion: 'Cómo queda el equipo', obligatoria: false, estado: 'pendiente', idEvidencia: null, capturadaEn: null },
+];
+
+export const ESTADOS_COMPONENTE: { valor: EstadoComponente; texto: string }[] = [
+  { valor: 'B', texto: 'B' },
+  { valor: 'R', texto: 'R' },
+  { valor: 'M', texto: 'M' },
+  { valor: 'NA', texto: 'N/A' },
+];
+
+const FOTO_CUBIERTA = new Set(['aprobada', 'forzada', 'omitida']);
+
+export interface EtapaVista extends EtapaEvaluacion {
+  /** Lo que ve el técnico viene de lo guardado en el teléfono (todavía por enviar). */
+  enTelefono: boolean;
+}
+
+export interface TrabajoEvaluacionVista extends Omit<TrabajoEvaluacionEquipo, 'etapas'> {
+  etapas: EtapaVista[];
+  /** El técnico cerró el equipo sin señal: el Informe de Evaluación se genera al volver la señal. */
+  cierreProvisional: boolean;
+  /** Códigos de las fotos que esperan la señal. */
+  fotosEnCola: string[];
+}
+
+export const pendienteDeTipo = (lista: readonly PendienteEvaluacionEquipo[], tipo: PendienteEvaluacionEquipo['tipo']): PendienteEvaluacionEquipo | null =>
+  lista.find((p) => p.tipo === tipo) ?? null;
+
+/** Una cabecera nueva: fecha de hoy, todos los componentes en «N/A» y sin celdas. */
+export function cabeceraVacia(hoy: string = fechaLimaHoy()): CabeceraEvaluacion {
+  return {
+    condiciones: { cie: null, fechaEvaluacion: hoy, fuente: null, enciende: null, pesa: null, detalleCondicion: null },
+    estadoComponentes: { indicador: {}, plataforma: {} },
+    celdas: [],
+    tiempoEjecucionMin: null,
+    detalleResultado: null,
+    resumenResultado: null,
+    recomendaciones: null,
+  };
+}
+
+/** Lo que falta para que la cabecera cuente como conforme (la misma regla que aplica el servidor al finalizar el equipo, de forma aproximada). Vacío = completa. */
+export function pendientesCabecera(c: GuardarCabeceraEvaluacion | null | undefined): string[] {
+  if (!c) return ['la cabecera del informe'];
+  const faltan: string[] = [];
+  const k = c.condiciones;
+  if (!k.fechaEvaluacion) faltan.push('la fecha de evaluación');
+  if (k.fuente === null || k.enciende === null || k.pesa === null) faltan.push('las condiciones iniciales (fuente, enciende, pesa)');
+  if ((c.detalleResultado ?? '').trim().length < MIN_TEXTO_RESULTADO) faltan.push('el detalle del resultado');
+  if ((c.resumenResultado ?? '').trim().length < MIN_TEXTO_RESULTADO) faltan.push('el resumen del resultado');
+  return faltan;
+}
+
+/** ¿Las fotos obligatorias están cubiertas (ya validadas en el servidor o esperando la señal)? */
+export function fotosObligatoriasCubiertas(fotos: readonly FotoEvaluacion[], fotosEnCola: readonly string[]): boolean {
+  return fotos.filter((f) => f.obligatoria).every((f) => FOTO_CUBIERTA.has(f.estado) || fotosEnCola.includes(f.codigo));
+}
+
+/** El trabajo del equipo con lo guardado en el teléfono superpuesto: etapas «en el teléfono», variables, ensayos y cabecera a la vista y Ensayos sin bloqueo. */
+export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendientes: readonly PendienteEvaluacionEquipo[]): TrabajoEvaluacionVista {
+  const pv = pendienteDeTipo(pendientes, 'variables');
+  const pe = pendienteDeTipo(pendientes, 'ensayos');
+  const pc = pendienteDeTipo(pendientes, 'cabecera');
+  const fotosEnCola = pendientes.filter((p) => p.tipo === 'foto' && p.codigoFoto).map((p) => p.codigoFoto as string);
+  const cierreProvisional = pendientes.some((p) => p.tipo === 'cierre');
+
+  const variables = pv ? (pv.cuerpo as GuardarVariablesEvaluacion) : t.variables;
+  const ensayosGuardados = pe ? (pe.cuerpo as GuardarEnsayosEvaluacion) : null;
+  const cabecera = pc ? (pc.cuerpo as CabeceraEvaluacion) : t.cabecera;
+  const fotos = t.fotos ?? { evidencias: FOTOS_POR_DEFECTO, adicionales: 0 };
+  const variablesListas = !!pv || t.etapas.find((e) => e.codigo === 'variables')?.estado === 'conforme';
+
+  const etapas: EtapaVista[] = t.etapas.map((e): EtapaVista => {
+    switch (e.codigo) {
+      case 'variables':
+        return pv ? { ...e, estado: 'conforme', enTelefono: true, detalle: null } : { ...e, enTelefono: false };
+      case 'ensayos': {
+        if (ensayosGuardados) {
+          return { ...e, enTelefono: true, estado: ensayosGuardados.finalizar ? 'conforme' : 'pendiente', detalle: ensayosGuardados.finalizar ? null : 'Ensayo guardado sin finalizar' };
+        }
+        // Las variables ya están en el teléfono: Ensayos se habilita aunque el servidor aún no las tenga
+        return e.estado === 'bloqueado' && variablesListas ? { ...e, estado: 'pendiente', detalle: null, enTelefono: false } : { ...e, enTelefono: false };
+      }
+      case 'cabecera':
+        return pc ? { ...e, enTelefono: true, estado: pendientesCabecera(cabecera).length === 0 ? 'conforme' : 'pendiente', detalle: null } : { ...e, enTelefono: false };
+      case 'fotos':
+        return fotosEnCola.length > 0
+          ? { ...e, enTelefono: true, estado: fotosObligatoriasCubiertas(fotos.evidencias, fotosEnCola) ? 'conforme' : 'pendiente' }
+          : { ...e, enTelefono: false };
+    }
+  });
+
+  return {
+    ...t,
+    variables,
+    ensayos: ensayosGuardados
+      ? {
+          pesaje: ensayosGuardados.pesaje.map((f) => ({ carga: f.carga, indicacion: f.indicacion })),
+          excentricidad: ensayosGuardados.excentricidad,
+          formaPlato: ensayosGuardados.forma ?? t.ensayos?.formaPlato ?? null,
+          critico: t.ensayos?.critico ?? false,
+          motivoCritico: ensayosGuardados.motivoErrorCritico ?? t.ensayos?.motivoCritico ?? null,
+        }
+      : t.ensayos,
+    cabecera,
+    fotos,
+    etapas,
+    cierreProvisional,
+    fotosEnCola,
+  };
+}
+
+/** Etapas ya conformes (de las 4). */
+export const etapasConformes = (etapas: readonly EtapaEvaluacion[]): number => etapas.filter((e) => e.estado === 'conforme').length;
+
+/** ¿Con lo que hay (descargado + teléfono) el equipo puede cerrarse? */
+export const equipoListoParaCerrar = (t: TrabajoEvaluacionVista): boolean => t.etapas.length > 0 && t.etapas.every((e) => e.estado === 'conforme');
+
+export function rutaDeEtapaEvaluacion(codigo: string): '/evaluacion-variables' | '/evaluacion-fotos' | '/evaluacion-ensayos' | '/evaluacion-cabecera' | null {
+  switch (codigo) {
+    case 'variables':
+      return '/evaluacion-variables';
+    case 'fotos':
+      return '/evaluacion-fotos';
+    case 'ensayos':
+      return '/evaluacion-ensayos';
+    case 'cabecera':
+      return '/evaluacion-cabecera';
+    default:
+      return null;
+  }
+}
+
+export function textoEstadoEtapaEvaluacion(e: EtapaVista): string {
+  if (e.enTelefono) return e.estado === 'conforme' ? 'En el teléfono · por enviar' : 'Guardado en el teléfono';
+  return e.estado === 'conforme' ? 'Conforme' : e.estado === 'bloqueado' ? 'Bloqueada' : 'Pendiente';
+}
+
+/** Cuántos equipos de la evaluación tienen ya su Informe de Evaluación (o su cierre provisional guardado en el teléfono). */
+export function equiposConInforme(
+  equipos: readonly { idEquipo: number; informeGenerado?: boolean }[],
+  pendientes: readonly Pick<PendienteEvaluacionEquipo, 'idEquipo' | 'tipo'>[],
+): number {
+  return equipos.filter((q) => q.informeGenerado === true || pendientes.some((p) => p.idEquipo === q.idEquipo && p.tipo === 'cierre')).length;
+}

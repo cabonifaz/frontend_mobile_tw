@@ -1,6 +1,7 @@
 import { pendientesDe, sincronizarPendientes, suscribirCola } from './colaDemoras';
 import { accionesPendientes, sincronizarAccionesEquipos, suscribirColaEquipos } from './colaEquipos';
-import { evaluacionesPendientes, sincronizarEvaluaciones, suscribirColaEvaluaciones } from './colaEvaluaciones';
+import { accionesEvaluacionPendientes, sincronizarEvaluaciones, suscribirColaEvaluaciones } from './colaEvaluaciones';
+import { pendientesCierresEvaluacion, pendientesEvaluacionEquipo, sincronizarCierresEvaluacion, sincronizarEvaluacionEquipo, suscribirColaEvaluacionEquipo } from './colaEvaluacionEquipo';
 import { capturasPendientes, sincronizarEvidencias, suscribirColaEvidencias } from './colaEvidencias';
 import { firmasPendientes, sincronizarFirmas, suscribirColaFirmas } from './colaFirmas';
 import { gastosPendientes, sincronizarGastos, suscribirColaGastos } from './colaGastos';
@@ -24,7 +25,7 @@ import { pendientesDeEnviar, sincronizarGuardados, suscribirGuardados } from './
  *   7. Firmas de responsables y de la constancia (los informes ya deben estar generados en el servidor)
  *   8. Salida de planta y lo que sigue (después de las firmas, para que el aviso de «firma pendiente» a Jefatura sea cierto)
  *   9. Gastos de viáticos
- *  10. Evaluaciones de Servicio Técnico (iniciar · finalizar; no dependen de ninguna otra cola)
+ *  10. Evaluaciones de Servicio Técnico, en 3 pasos: iniciar → trabajo de sus equipos (variables, ensayos, cabecera y fotos) → cierres de equipo (Informe de Evaluación) → finalizar
  *  11. Guardados del asistente
  * Si un paso se queda sin señal, no se intentan los siguientes (también fallarían); un paso que falla por otra causa no frena a los demás.
  * Solo corre una ejecución a la vez: quien llame mientras hay una en curso recibe su mismo resultado.
@@ -70,7 +71,11 @@ const PASOS: Paso[] = [
   // La salida de planta va DESPUÉS de las firmas: el servidor avisa a Jefatura solo si la firma del cliente sigue pendiente
   { nombre: 'salida', cuantos: async (u) => (await pendientesJornada(u)).length, enviar: (token, u) => sincronizarJornada(token, u, 'salida'), enTotal: false },
   { nombre: 'gastos', cuantos: async (u) => (await gastosPendientes(u)).length, enviar: sincronizarGastos },
-  { nombre: 'evaluaciones', cuantos: async (u) => (await evaluacionesPendientes(u)).length, enviar: sincronizarEvaluaciones },
+  // M18: el trabajo de un equipo solo se acepta con la evaluación en ejecución, y finalizarla exige el Informe de cada equipo: iniciar → trabajo → cierres → finalizar
+  { nombre: 'evaluaciones-inicio', cuantos: (u) => accionesEvaluacionPendientes(u, 'iniciar'), enviar: (token, u) => sincronizarEvaluaciones(token, u, 'iniciar') },
+  { nombre: 'evaluaciones-equipos', cuantos: pendientesEvaluacionEquipo, enviar: sincronizarEvaluacionEquipo },
+  { nombre: 'evaluaciones-cierres', cuantos: pendientesCierresEvaluacion, enviar: sincronizarCierresEvaluacion },
+  { nombre: 'evaluaciones-fin', cuantos: (u) => accionesEvaluacionPendientes(u, 'finalizar'), enviar: (token, u) => sincronizarEvaluaciones(token, u, 'finalizar') },
   {
     nombre: 'guardados',
     cuantos: pendientesDeEnviar,
@@ -97,7 +102,7 @@ export async function contarPendientes(idUsuario: number): Promise<number> {
 
 /** Se llama cuando cambia cualquier cola (se guarda algo, se envía o se descarta). Devuelve la función para dejar de escuchar. */
 export function suscribirPendientes(f: () => void): () => void {
-  const bajas = [suscribirColaJornada, suscribirColaLlegadas, suscribirColaEquipos, suscribirCola, suscribirColaTrabajo, suscribirColaEvidencias, suscribirColaFirmas, suscribirColaGastos, suscribirColaEvaluaciones, suscribirGuardados].map((s) => s(f));
+  const bajas = [suscribirColaJornada, suscribirColaLlegadas, suscribirColaEquipos, suscribirCola, suscribirColaTrabajo, suscribirColaEvidencias, suscribirColaFirmas, suscribirColaGastos, suscribirColaEvaluaciones, suscribirColaEvaluacionEquipo, suscribirGuardados].map((s) => s(f));
   return () => bajas.forEach((baja) => baja());
 }
 

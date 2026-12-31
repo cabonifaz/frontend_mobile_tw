@@ -35,6 +35,11 @@ export default function LayoutPestanas() {
     '/servicios-programados',
     // Evaluaciones de Servicio Técnico (M18): detalle desde Servicios Programados
     '/evaluacion',
+    '/evaluacion-equipo',
+    '/evaluacion-variables',
+    '/evaluacion-fotos',
+    '/evaluacion-ensayos',
+    '/evaluacion-cabecera',
     '/detalle-servicio',
     '/checklist-salida',
     '/demoras',
@@ -243,6 +248,26 @@ export default function LayoutPestanas() {
       <Tabs.Screen
         name="evaluacion"
         options={{ title: 'Evaluación', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="evaluacion-equipo"
+        options={{ title: 'Equipo de la evaluación', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="evaluacion-variables"
+        options={{ title: 'Variables ambientales', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="evaluacion-fotos"
+        options={{ title: 'Registro fotográfico', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="evaluacion-ensayos"
+        options={{ title: 'Ensayos y Calibración', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="evaluacion-cabecera"
+        options={{ title: 'Cabecera del Informe de Evaluación', tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
       />
       {/* HU-04: detalle del servicio y checklist de pre-salida (se entra desde la agenda). */}
       <Tabs.Screen

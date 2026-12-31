@@ -126,21 +126,32 @@ export interface ResumenAccionesEvaluaciones {
 
 const verbo: Record<AccionEvaluacion, string> = { iniciar: 'iniciar', finalizar: 'finalizar' };
 
-let enCurso: Promise<ResumenAccionesEvaluaciones> | null = null;
+const enCurso = new Map<string, Promise<ResumenAccionesEvaluaciones>>();
 
-/** Envía las acciones pendientes del técnico en el orden en que las hizo. No se pisa a sí misma. */
-export function sincronizarEvaluaciones(token: string, idUsuario: number): Promise<ResumenAccionesEvaluaciones> {
-  if (!enCurso) {
-    enCurso = ejecutar(token, idUsuario).finally(() => {
-      enCurso = null;
+/**
+ * Envía las acciones pendientes del técnico en el orden en que las hizo. No se pisa a sí misma. `solo` limita el envío a una acción: el sincronizador manda primero los «iniciar»
+ * (el trabajo de los equipos necesita la evaluación en ejecución) y después, tras los cierres de los equipos, los «finalizar» (el servidor exige el informe de cada equipo).
+ */
+export function sincronizarEvaluaciones(token: string, idUsuario: number, solo?: AccionEvaluacion): Promise<ResumenAccionesEvaluaciones> {
+  const clave = solo ?? 'todas';
+  let promesa = enCurso.get(clave);
+  if (!promesa) {
+    promesa = ejecutar(token, idUsuario, solo).finally(() => {
+      enCurso.delete(clave);
     });
+    enCurso.set(clave, promesa);
   }
-  return enCurso;
+  return promesa;
 }
 
-async function ejecutar(token: string, idUsuario: number): Promise<ResumenAccionesEvaluaciones> {
+/** Cuántas acciones de ese tipo hay por enviar (el sincronizador las cuenta por separado). */
+export async function accionesEvaluacionPendientes(idUsuario: number, accion: AccionEvaluacion): Promise<number> {
+  return (await evaluacionesPendientes(idUsuario)).filter((p) => p.accion === accion).length;
+}
+
+async function ejecutar(token: string, idUsuario: number, solo?: AccionEvaluacion): Promise<ResumenAccionesEvaluaciones> {
   const resumen: ResumenAccionesEvaluaciones = { enviadas: 0, avisos: [], pendientes: 0, sinConexion: false };
-  const lista = await evaluacionesPendientes(idUsuario);
+  const lista = (await evaluacionesPendientes(idUsuario)).filter((p) => !solo || p.accion === solo);
   if (entorno.usarMock) return { ...resumen, pendientes: lista.length };
 
   const descartadas = new Set<number>(); // evaluaciones con una acción rechazada en esta pasada

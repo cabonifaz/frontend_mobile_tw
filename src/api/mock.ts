@@ -5,6 +5,16 @@ import type { MisDatos } from './usuario';
 import type { ResumenMenu } from './menu';
 import type { AccionEvaluacion, Evaluacion, ResultadoCambioEvaluacion } from './evaluaciones';
 import type {
+  CapturaFotoEvaluacion,
+  EtapaEvaluacion,
+  GuardarCabeceraEvaluacion,
+  GuardarEnsayosEvaluacion,
+  GuardarVariablesEvaluacion,
+  ResultadoFinalizarEquipo,
+  ResultadoFotoEvaluacion,
+  TrabajoEvaluacionEquipo,
+} from './evaluacionEquipo';
+import type {
   ChecklistSalida,
   CodigoManual,
   DetalleServicio,
@@ -449,5 +459,103 @@ export const mockEvaluaciones = {
     if (evaluacionesDemo[i].estado !== 'en_ejecucion') throw new ErrorApi('Primero inicia la evaluación.', 400, 1);
     evaluacionesDemo.splice(i, 1);
     return { idEvaluacion, estado: 'finalizada' };
+  },
+};
+
+/** M18 (modo demo): trabajo por equipo de una evaluación, en memoria. */
+interface EstadoEquipoEval {
+  variables: GuardarVariablesEvaluacion | null;
+  ensayos: GuardarEnsayosEvaluacion | null;
+  cabecera: GuardarCabeceraEvaluacion | null;
+  fotos: Set<string>;
+  informeNumero: string | null;
+}
+const equiposEvalDemo = new Map<string, EstadoEquipoEval>();
+const CODIGOS_FOTO_DEMO: [string, string, string, boolean][] = [
+  ['placa', 'Placa de identificación', 'Especificaciones del equipo', true],
+  ['inicial', 'Estado inicial', 'Cómo llegó el equipo', true],
+  ['desmontaje', 'Desmontaje', 'Partes desmontadas', false],
+  ['abierto', 'Interior', 'Interior del equipo', false],
+  ['prueba', 'Prueba', 'Equipo con pesas patrón', false],
+  ['final', 'Final', 'Estado final', false],
+];
+function estadoEquipoEvaluacion(idEvaluacion: number, idEquipo: number): EstadoEquipoEval {
+  const k = `${idEvaluacion}.${idEquipo}`;
+  let s = equiposEvalDemo.get(k);
+  if (!s) {
+    s = { variables: null, ensayos: null, cabecera: null, fotos: new Set(), informeNumero: null };
+    equiposEvalDemo.set(k, s);
+  }
+  return s;
+}
+function etapasDemo(s: EstadoEquipoEval): EtapaEvaluacion[] {
+  const fotosOk = CODIGOS_FOTO_DEMO.filter((c) => c[3]).every((c) => s.fotos.has(c[0]));
+  return [
+    { codigo: 'variables', nombre: 'Variables ambientales', estado: s.variables ? 'conforme' : 'pendiente', detalle: null },
+    { codigo: 'fotos', nombre: 'Registro fotográfico', estado: fotosOk ? 'conforme' : 'pendiente', detalle: fotosOk ? null : 'Faltan las fotos obligatorias (*).' },
+    s.variables
+      ? { codigo: 'ensayos', nombre: 'Ensayos y Calibración', estado: s.ensayos?.finalizar ? 'conforme' : 'pendiente', detalle: null }
+      : { codigo: 'ensayos', nombre: 'Ensayos y Calibración', estado: 'bloqueado', detalle: 'Guarda primero las variables ambientales.' },
+    { codigo: 'cabecera', nombre: 'Cabecera del informe', estado: s.cabecera?.detalleResultado && s.cabecera.resumenResultado ? 'conforme' : 'pendiente', detalle: null },
+  ];
+}
+
+export const mockEvaluacionEquipo = {
+  async obtener(idEvaluacion: number, idEquipo: number): Promise<TrabajoEvaluacionEquipo> {
+    await esperar(300);
+    const ev = evaluacionesDemo.find((e) => e.idEvaluacion === idEvaluacion);
+    const eq = ev?.equipos.find((q) => q.idEquipo === idEquipo);
+    if (!ev || !eq) throw new ErrorApi('El equipo ya no está en esta evaluación.', 400, 1);
+    const s = estadoEquipoEvaluacion(idEvaluacion, idEquipo);
+    return {
+      evaluacion: { idEvaluacion, numeroEvaluacion: ev.numeroEvaluacion, estado: ev.estado },
+      equipo: { ...eq, capacidadMax: 150, d: 0.05, e: 0.05 },
+      etapas: etapasDemo(s),
+      variables: s.variables,
+      ensayos: s.ensayos
+        ? {
+            pesaje: s.ensayos.pesaje.map((f) => ({ ...f, error: f.indicacion === null ? null : f.indicacion - f.carga, emp: 0.1, resultado: 'conforme' as const })),
+            excentricidad: s.ensayos.excentricidad,
+            formaPlato: s.ensayos.forma ?? 'rectangular',
+            critico: false,
+            motivoCritico: null,
+          }
+        : null,
+      cabecera: s.cabecera,
+      fotos: {
+        evidencias: CODIGOS_FOTO_DEMO.map(([codigo, nombre, descripcion, obligatoria]) => ({
+          codigo, nombre, descripcion, obligatoria, estado: s.fotos.has(codigo) ? 'aprobada' : 'pendiente', idEvidencia: s.fotos.has(codigo) ? 1 : null, capturadaEn: null,
+        })),
+        adicionales: 0,
+      },
+      informe: { generado: s.informeNumero !== null, numero: s.informeNumero, generadoEn: s.informeNumero ? new Date().toISOString().slice(0, 19) : null },
+    };
+  },
+  async guardarVariables(idEvaluacion: number, idEquipo: number, v: GuardarVariablesEvaluacion): Promise<void> {
+    await esperar(250);
+    estadoEquipoEvaluacion(idEvaluacion, idEquipo).variables = v;
+  },
+  async guardarEnsayos(idEvaluacion: number, idEquipo: number, g: GuardarEnsayosEvaluacion): Promise<void> {
+    await esperar(250);
+    const s = estadoEquipoEvaluacion(idEvaluacion, idEquipo);
+    if (!s.variables) throw new ErrorApi('Primero guarda las variables ambientales.', 400, 1);
+    s.ensayos = g;
+  },
+  async guardarCabecera(idEvaluacion: number, idEquipo: number, c: GuardarCabeceraEvaluacion): Promise<void> {
+    await esperar(250);
+    estadoEquipoEvaluacion(idEvaluacion, idEquipo).cabecera = c;
+  },
+  async capturarFoto(idEvaluacion: number, idEquipo: number, c: CapturaFotoEvaluacion): Promise<ResultadoFotoEvaluacion> {
+    await esperar(500);
+    estadoEquipoEvaluacion(idEvaluacion, idEquipo).fotos.add(c.codigo);
+    return { idEvidencia: 1, estado: 'aprobada', motivoRechazo: null };
+  },
+  async finalizar(idEvaluacion: number, idEquipo: number): Promise<ResultadoFinalizarEquipo> {
+    await esperar(500);
+    const s = estadoEquipoEvaluacion(idEvaluacion, idEquipo);
+    const faltan = etapasDemo(s).filter((e) => e.estado !== 'conforme');
+    if (faltan.length > 0) throw new ErrorApi(`No es posible finalizar el equipo. Pendientes: ${faltan.map((e) => e.nombre).join(', ')}.`, 400, 1);
+    s.informeNumero = `IE-${String(idEquipo).padStart(4, '0')}-2026`;
+    return { generado: true, numero: s.informeNumero };
   },
 };

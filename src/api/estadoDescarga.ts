@@ -3,6 +3,8 @@ import { TOPE_EQUIPOS, ordenesDelDia } from './descargaDelDia';
 import { type Objetivos } from './ruta';
 import { claveVisita } from './visita';
 import { existeRespaldo, leerRespaldo } from './respaldo';
+import { claveRespaldoTrabajoEvaluacion } from './evaluacionEquipo';
+import { type Evaluacion } from './evaluaciones';
 import { type ServicioProgramado } from './servicios';
 
 /**
@@ -10,7 +12,8 @@ import { type ServicioProgramado } from './servicios';
  * NO consulta al servidor: lee el respaldo local (`respaldo.ts`) y lo compara con lo que la descarga del día baja (`descargaDelDia.ts`):
  *   · generales ... agenda, catálogos, jornada, resumen del menú, correlativos, evaluaciones, viáticos y gastos, procedimientos;
  *   · por orden ... detalle, checklist, llegada, demoras, objetivos y datos del equipo nuevo (las órdenes de hoy, en curso y próximos días que baja la descarga, según la agenda guardada);
- *   · por equipo .. trabajo, cabecera del informe, fotos y correlativo (los equipos de los objetivos guardados, con el mismo tope que la descarga).
+ *   · por equipo .. trabajo, cabecera del informe, fotos y correlativo (los equipos de los objetivos guardados, con el mismo tope que la descarga), más el trabajo de cada
+ *     equipo de las evaluaciones programadas o en ejecución (M18, mismo tope aparte).
  * Los ensayos no cuentan: el servidor solo los entrega con las variables ambientales guardadas. El correlativo solo cuenta en los equipos ya iniciados (en ejecución, pausados o completados):
  * con el equipo sin iniciar el servidor responde «Primero inicia el trabajo en este equipo» y no hay nada que bajar. Un dato que el servidor niega tampoco se puede bajar, y quedará como faltante.
  * Los equipos de una orden solo se conocen cuando sus objetivos ya están guardados: mientras no, esos equipos no suman al total (los objetivos faltantes sí aparecen).
@@ -133,5 +136,21 @@ export async function medirDescarga(idUsuario: number, hoy: string = fechaLimaHo
       }
     }
   }
-  return resumirRecursos(recursos, ordenes.length, equiposContados);
+
+  // Equipos de las evaluaciones guardadas (programadas o en ejecución): su trabajo se descarga como el de las órdenes (mismo tope)
+  let evaluaciones: Evaluacion[] = [];
+  try {
+    evaluaciones = (await leerRespaldo<Evaluacion[]>(idUsuario, 'evaluaciones')) ?? [];
+  } catch {
+    evaluaciones = [];
+  }
+  let equiposEvaluacion = 0;
+  for (const ev of evaluaciones) {
+    for (const q of ev.equipos) {
+      if (equiposEvaluacion >= TOPE_EQUIPOS) break;
+      equiposEvaluacion += 1;
+      await agregar('equipo', `${ev.numeroEvaluacion} · ${q.codigoTw ?? q.nombre ?? 'equipo'} · trabajo de la evaluación`, { nombre: claveRespaldoTrabajoEvaluacion(ev.idEvaluacion, q.idEquipo) });
+    }
+  }
+  return resumirRecursos(recursos, ordenes.length, equiposContados + equiposEvaluacion);
 }

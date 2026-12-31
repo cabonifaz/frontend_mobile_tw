@@ -6,6 +6,7 @@ import { obtenerCatalogo } from './catalogos';
 import { ErrorApi } from './cliente';
 import { obtenerSolicitudConRespaldo, obtenerTicketsConRespaldo } from './correlativos';
 import { obtenerEnsayosConRespaldo } from './ensayos';
+import { obtenerTrabajoEvaluacionConRespaldo } from './evaluacionEquipo';
 import { obtenerEvaluaciones } from './evaluaciones';
 import { obtenerEvidenciasConRespaldo } from './evidencias';
 import { obtenerCabeceraInformeConRespaldo } from './informe';
@@ -254,7 +255,7 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean, alPro
     }
 
     // 2 · Datos generales del técnico (todo a la vez: es lo más rápido y no depende entre sí)
-    await Promise.all([
+    const [, , , , , evaluaciones] = await Promise.all([
       intentar(() => obtenerCatalogo(token, 'CARGO_USUARIO')),
       intentar(() => obtenerCatalogo(token, 'AREA_USUARIO')),
       intentar(() => obtenerJornadaConRespaldo(token, idUsuario)),
@@ -272,6 +273,16 @@ async function ejecutar(token: string, idUsuario: number, forzar: boolean, alPro
       }),
     ]);
     avanzar('Datos generales, procedimientos, viáticos y evaluaciones');
+
+    // 2b · Trabajo de cada equipo de las evaluaciones programadas o en ejecución (M18): etapas, variables, ensayos, cabecera y fotos, para trabajar el Informe de Evaluación sin señal
+    const equiposEvaluacion = (evaluaciones ?? []).flatMap((ev) => ev.equipos.map((q) => ({ idEvaluacion: ev.idEvaluacion, idEquipo: q.idEquipo }))).slice(0, TOPE_EQUIPOS);
+    if (equiposEvaluacion.length > 0) {
+      total += 1;
+      await enLotes(equiposEvaluacion, PARALELO, async (q) => {
+        await intentar(() => obtenerTrabajoEvaluacionConRespaldo(token, idUsuario, q.idEvaluacion, q.idEquipo));
+      });
+      avanzar('Equipos de las evaluaciones');
+    }
 
     // 3 y 4 · Orden por orden (las PRIMERAS, que son las que el técnico atenderá antes, quedan completas primero): su detalle, checklist, llegada, demoras y objetivos,
     // y enseguida el trabajo, ensayos, cabecera del informe, evidencias y correlativo de cada uno de sus equipos.

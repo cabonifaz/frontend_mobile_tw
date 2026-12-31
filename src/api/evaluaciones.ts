@@ -24,6 +24,10 @@ export interface EquipoEvaluacion {
   marca: string | null;
   modelo: string | null;
   numSerie: string | null;
+  /** Etapas (de 4) del trabajo de evaluación de este equipo ya conformes. Un back anterior no lo envía. */
+  etapasConformes?: number;
+  /** El Informe de Evaluación de este equipo ya se generó. Un back anterior no lo envía. */
+  informeGenerado?: boolean;
 }
 
 export interface Evaluacion {

@@ -1,23 +1,26 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { nombreDeCodigo, obtenerCatalogo } from '@/api/catalogos';
 import { ErrorApi, fechaDesdeApi } from '@/api/cliente';
 import { accionEvaluacionOEncolar } from '@/api/colaEvaluaciones';
+import { sincronizarCierresEvaluacion, sincronizarEvaluacionEquipo } from '@/api/colaEvaluacionEquipo';
 import { MAX_OBSERVACION_EVALUACION, obtenerEvaluaciones, type AccionEvaluacion } from '@/api/evaluaciones';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { EncabezadoApp } from '@/componentes/EncabezadoApp';
 import { TituloSeccion } from '@/componentes/EtiquetaEstado';
 import { useAccionesEvaluaciones } from '@/hooks/useAccionesEvaluaciones';
+import { useEvaluacionEquipoPendiente } from '@/hooks/useEvaluacionEquipoPendiente';
 import { useConsulta } from '@/hooks/useConsulta';
 import { useDiseno } from '@/hooks/useDiseno';
 import { useSesion } from '@/sesion/SesionContext';
 import { colores, radios } from '@/tema/colores';
 import { confirmar } from '@/utilidades/dialogos';
 import { ETIQUETA_ESTADO_EVALUACION, aplicarAccionesPendientes, textoRecojoEquipos, tituloEquipoEvaluacion } from '@/utilidades/evaluaciones';
+import { equiposConInforme } from '@/utilidades/evaluacionEquipo';
 import { fechaHora, horaDe } from '@/utilidades/formato';
 
 /**
@@ -26,7 +29,8 @@ import { fechaHora, horaDe } from '@/utilidades/formato';
  *  - «Iniciar evaluación» (programada → en ejecución) y «Finalizar evaluación» (en ejecución → finalizada, con una observación opcional y confirmación).
  *  - Sin señal funciona igual: la acción se guarda en el teléfono con la hora en que se tocó el botón y se envía sola al volver la señal (api/colaEvaluaciones.ts);
  *    mientras tanto la evaluación se ve ya en su estado nuevo con la marca «POR ENVIAR».
- *  - El informe y las fotos de la evaluación se definen más adelante: esta pantalla solo mueve el estado.
+ *  - Con la evaluación en ejecución cada equipo abre su trabajo (`evaluacion-equipo`: variables, fotos, ensayos y cabecera) y genera su propio Informe de Evaluación. «Finalizar evaluación»
+ *    se bloquea mientras algún equipo no tenga su informe (o su cierre provisional guardado en el teléfono): el servidor también lo valida.
  */
 export default function PantallaEvaluacion() {
   const { sesion } = useSesion();
@@ -58,11 +62,19 @@ export default function PantallaEvaluacion() {
   );
 
   const pendientes = useAccionesEvaluaciones(usuario?.idUsuario);
+  // Trabajo de los equipos guardado en el teléfono (cierres provisionales incluidos); al terminar un envío se vuelve a leer la lista
+  const trabajoEquipos = useEvaluacionEquipoPendiente(usuario?.idUsuario ?? 0, idEvaluacion);
+  const enviadasEquipos = trabajoEquipos.enviadas;
+  useEffect(() => {
+    if (enviadasEquipos > 0) void recargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enviadasEquipos]);
   const evaluacion = useMemo(() => {
     const base = datos?.lista.find((e) => e.idEvaluacion === idEvaluacion);
     return base ? aplicarAccionesPendientes([base], pendientes.filter((p) => p.idEvaluacion === idEvaluacion))[0] : null;
   }, [datos, pendientes, idEvaluacion]);
 
+  const informesCompletos = !!evaluacion && evaluacion.equipos.length > 0 && equiposConInforme(evaluacion.equipos, trabajoEquipos.pendientes) === evaluacion.equipos.length;
   const [ocupado, setOcupado] = useState(false);
   const [observacion, setObservacion] = useState('');
   const [mensaje, setMensaje] = useState<{ tipo: 'info' | 'error'; texto: string } | null>(null);
@@ -70,12 +82,20 @@ export default function PantallaEvaluacion() {
   async function ejecutar(accion: AccionEvaluacion) {
     if (!evaluacion || !sesion || !usuario) return;
     if (accion === 'finalizar') {
+      if (!informesCompletos) {
+        return setMensaje({ tipo: 'error', texto: 'Falta el Informe de Evaluación de algún equipo. Finaliza cada equipo antes de finalizar la evaluación.' });
+      }
       const acepta = await confirmar('Finalizar evaluación', `¿Confirmas que terminaste la evaluación ${evaluacion.numeroEvaluacion}?`, 'Finalizar', false);
       if (!acepta) return;
     }
     setOcupado(true);
     setMensaje(null);
     try {
+      // Con señal, primero se envía el trabajo de los equipos y sus cierres: el servidor exige el informe de cada equipo para finalizar
+      if (accion === 'finalizar' && trabajoEquipos.pendientes.length > 0) {
+        await sincronizarEvaluacionEquipo(sesion.token, usuario.idUsuario).catch(() => undefined);
+        await sincronizarCierresEvaluacion(sesion.token, usuario.idUsuario).catch(() => undefined);
+      }
       const r = await accionEvaluacionOEncolar(
         sesion.token,
         { idUsuario: usuario.idUsuario, idEvaluacion: evaluacion.idEvaluacion, numeroEvaluacion: evaluacion.numeroEvaluacion },
@@ -172,17 +192,44 @@ export default function PantallaEvaluacion() {
               <Text style={estilos.sinEquipos}>La ficha no tiene equipos registrados.</Text>
             ) : (
               <View style={estilos.tarjeta}>
-                {evaluacion.equipos.map((eq, i) => (
-                  <View key={eq.idEquipo} style={[estilos.equipo, i > 0 && estilos.separador]} testID={`equipo-evaluacion-${eq.idEquipo}`}>
-                    <Text style={estilos.equipoTitulo}>{tituloEquipoEvaluacion(eq)}</Text>
-                    {!!(eq.marca || eq.modelo || eq.numSerie) && (
-                      <Text style={estilos.equipoDetalle}>
-                        {[eq.marca, eq.modelo, eq.numSerie ? `S/N ${eq.numSerie}` : null].filter(Boolean).join(' · ')}
-                      </Text>
-                    )}
-                    {!!eq.codigoCliente && !!eq.codigoTw && <Text style={estilos.equipoDetalle}>Código del cliente: {eq.codigoCliente}</Text>}
-                  </View>
-                ))}
+                {evaluacion.equipos.map((eq, i) => {
+                  const cierre = trabajoEquipos.pendientes.some((p) => p.idEquipo === eq.idEquipo && p.tipo === 'cierre');
+                  const enTelefono = trabajoEquipos.pendientes.some((p) => p.idEquipo === eq.idEquipo && p.tipo !== 'cierre');
+                  const abre = evaluacion.estado === 'en_ejecucion';
+                  return (
+                    <Pressable
+                      key={eq.idEquipo}
+                      onPress={() => abre && router.push(`/evaluacion-equipo?id=${evaluacion.idEvaluacion}&equipo=${eq.idEquipo}` as Href)}
+                      disabled={!abre}
+                      style={[estilos.equipo, i > 0 && estilos.separador]}
+                      accessibilityRole={abre ? 'button' : undefined}
+                      accessibilityLabel={`Equipo ${tituloEquipoEvaluacion(eq)}`}
+                      testID={`equipo-evaluacion-${eq.idEquipo}`}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={estilos.equipoTitulo}>{tituloEquipoEvaluacion(eq)}</Text>
+                          {!!(eq.marca || eq.modelo || eq.numSerie) && (
+                            <Text style={estilos.equipoDetalle}>
+                              {[eq.marca, eq.modelo, eq.numSerie ? `S/N ${eq.numSerie}` : null].filter(Boolean).join(' · ')}
+                            </Text>
+                          )}
+                          {!!eq.codigoCliente && !!eq.codigoTw && <Text style={estilos.equipoDetalle}>Código del cliente: {eq.codigoCliente}</Text>}
+                          {abre && (
+                            <Text style={[estilos.equipoAvance, (eq.informeGenerado || cierre) && { color: colores.verdeEtiquetaTexto }, enTelefono && !cierre && !eq.informeGenerado && { color: colores.amarilloTexto }]}>
+                              {eq.informeGenerado
+                                ? 'Informe de Evaluación generado'
+                                : cierre
+                                  ? 'Cierre guardado en el teléfono · informe por generar'
+                                  : `${eq.etapasConformes ?? 0} de 4 etapas conformes${enTelefono ? ' · cambios por enviar' : ''}`}
+                            </Text>
+                          )}
+                        </View>
+                        {abre && <Ionicons name="chevron-forward" size={20} color={colores.textoTenue} />}
+                      </View>
+                    </Pressable>
+                  );
+                })}
               </View>
             )}
 
@@ -218,7 +265,16 @@ export default function PantallaEvaluacion() {
 
             <View style={{ height: 18 }} />
             {evaluacion.estado === 'programada' && <Boton titulo="Iniciar evaluación" cargando={ocupado} onPress={() => void ejecutar('iniciar')} />}
-            {evaluacion.estado === 'en_ejecucion' && <Boton titulo="Finalizar evaluación" cargando={ocupado} onPress={() => void ejecutar('finalizar')} />}
+            {evaluacion.estado === 'en_ejecucion' && (
+              <>
+                {!informesCompletos && evaluacion.equipos.length > 0 && (
+                  <View style={{ marginBottom: 12 }}>
+                    <Aviso mensaje={`Para finalizar la evaluación cada equipo debe tener su Informe de Evaluación (${equiposConInforme(evaluacion.equipos, trabajoEquipos.pendientes)} de ${evaluacion.equipos.length}).`} />
+                  </View>
+                )}
+                <Boton titulo="Finalizar evaluación" cargando={ocupado} deshabilitado={!informesCompletos && evaluacion.equipos.length > 0} onPress={() => void ejecutar('finalizar')} />
+              </>
+            )}
             {evaluacion.estado === 'finalizada' && (
               <Aviso mensaje="Evaluación finalizada. Se enviará al servidor en cuanto vuelva la señal." />
             )}
@@ -261,6 +317,7 @@ const estilos = StyleSheet.create({
   separador: { borderTopWidth: 1, borderTopColor: '#EEF2F7', marginTop: 10, paddingTop: 12 },
   equipoTitulo: { fontSize: 15, fontWeight: '700', color: colores.texto },
   equipoDetalle: { fontSize: 13, color: colores.textoSecundario, marginTop: 2 },
+  equipoAvance: { fontSize: 12.5, fontWeight: '700', color: colores.primarioOscuro, marginTop: 4 },
   sinEquipos: { fontSize: 14, color: colores.textoSecundario },
   observaciones: { fontSize: 15, lineHeight: 22, color: colores.texto },
   ayuda: { fontSize: 14, color: colores.textoSecundario, marginBottom: 8 },
