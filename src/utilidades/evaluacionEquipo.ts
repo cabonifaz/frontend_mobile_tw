@@ -11,6 +11,7 @@ import type {
   TrabajoEvaluacionEquipo,
 } from '@/api/evaluacionEquipo';
 import { fechaLimaHoy } from './agenda';
+import { erroresCriticos, type FilaPesaje, type GrupoExcentricidad } from './ensayos';
 import { TIPOS_FORMATO, posicionesPorTipo, tipoFormatoDe, type TipoFormato } from './formatoEquipo';
 
 /**
@@ -19,6 +20,25 @@ import { TIPOS_FORMATO, posicionesPorTipo, tipoFormatoDe, type TipoFormato } fro
  */
 
 export const MIN_TEXTO_RESULTADO = 10;
+
+const num5 = (n: number) => String(parseFloat(Math.abs(n).toFixed(5)));
+const conSigno = (n: number) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${num5(n)}`;
+
+/**
+ * Observaciones automáticas de los ensayos: una línea por lectura fuera del EMP, con la MISMA redacción y orden que arma el servidor
+ * (ObservacionesEnsayoEvaluacion.cs: primero el pesaje, luego la excentricidad por carga y posición). El técnico no escribe ningún motivo:
+ * esto es lo que queda en el informe y lo que se ve aquí en vivo. El servidor las vuelve a armar con lo que reciba.
+ */
+export function observacionesDeEnsayos(clase: string | null, e: number | null, pesaje: FilaPesaje[], grupos: GrupoExcentricidad[], unidad = 'kg'): string[] {
+  return erroresCriticos(clase, e, pesaje, grupos)
+    .sort((a, b) => (a.tipo === b.tipo ? a.indice - b.indice || (a.posicion ?? 0) - (b.posicion ?? 0) : a.tipo === 'pesaje' ? -1 : 1))
+    .map((c) => {
+      const calculo = `(E ${conSigno(c.error)} ${unidad}, EMP ±${num5(c.emp)} ${unidad}) fuera del margen de error.`;
+      return c.tipo === 'pesaje'
+        ? `Pesaje: carga ${num5(c.carga)} ${unidad} con indicación ${num5(c.indicacion)} ${unidad} ${calculo}`
+        : `Excentricidad: carga ${num5(c.carga)} ${unidad}, posición ${c.posicion} con indicación ${num5(c.indicacion)} ${unidad} ${calculo}`;
+    });
+}
 export const MAX_TEXTO_LARGO = 1500;
 export const MAX_CELDAS = 12;
 
@@ -217,8 +237,14 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
           excentricidad: ensayosGuardados.excentricidad,
           formaPlato: ensayosGuardados.forma ?? t.ensayos?.formaPlato ?? null,
           critico: t.ensayos?.critico ?? false,
-          motivoCritico: ensayosGuardados.motivoErrorCritico ?? t.ensayos?.motivoCritico ?? null,
+          motivoCritico: t.ensayos?.motivoCritico ?? null,
           porRecalcular: ensayosReabiertos,
+          observaciones: observacionesDeEnsayos(
+            equipo.clase ?? null,
+            equipo.e,
+            ensayosGuardados.pesaje.map((f) => ({ carga: String(f.carga), indicacion: f.indicacion === null ? '' : String(f.indicacion) })),
+            ensayosGuardados.excentricidad.map((g) => ({ carga: String(g.carga), lecturas: g.lecturas.map((l) => (l === null ? '' : String(l))) })),
+          ),
         }
       : t.ensayos
         ? { ...t.ensayos, porRecalcular: ensayosReabiertos || (t.ensayos.porRecalcular ?? false) }

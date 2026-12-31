@@ -198,6 +198,18 @@ function CabeceraDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; i
             </Pressable>
           )}
 
+          {(t?.ensayos?.observaciones?.length ?? 0) > 0 && (
+            <View style={estilos.observaciones} testID="observaciones-automaticas">
+              <Text style={estilos.observacionesTitulo}>OBSERVACIONES AUTOMÁTICAS DE LOS ENSAYOS</Text>
+              <Text style={estilos.observacionesAyuda}>Quedan en el informe solas; no hace falta repetirlas en el detalle ni en el resumen.</Text>
+              {t?.ensayos?.observaciones?.map((o) => (
+                <Text key={o} style={estilos.observacionesTexto}>
+                  • {o}
+                </Text>
+              ))}
+            </View>
+          )}
+
           <TituloSeccion texto="RESULTADO" />
           <CampoEvaluacion
             etiqueta="Tiempo de ejecución (minutos)"
@@ -294,6 +306,10 @@ function FilaComponente(props: { nombre: string; valor: EstadoComponente; onCamb
 }
 
 const estilos = StyleSheet.create({
+  observaciones: { marginTop: 16, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FCA5A5', borderRadius: radios.tarjeta, padding: 14, gap: 6 },
+  observacionesTitulo: { color: colores.rojoEtiquetaTexto, fontWeight: '800', fontSize: 13, letterSpacing: 0.4 },
+  observacionesAyuda: { color: colores.rojoEtiquetaTexto, fontSize: 13, lineHeight: 18 },
+  observacionesTexto: { color: colores.titulo, fontSize: 14, lineHeight: 20 },
   info: { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: colores.primarioSuave, borderRadius: radios.tarjeta, padding: 14 },
   infoTexto: { flex: 1, color: colores.titulo, fontSize: 14 },
   tarjeta: { backgroundColor: colores.tarjeta, borderRadius: radios.tarjeta, borderWidth: 1, borderColor: colores.bordeSuave, paddingHorizontal: 12, paddingVertical: 4 },

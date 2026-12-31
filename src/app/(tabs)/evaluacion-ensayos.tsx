@@ -6,7 +6,6 @@ import { guardarEnsayosEvaluacionOEncolar, guardarEspecificacionesEvaluacionOEnc
 import type { EnsayosEvaluacion, GuardarEnsayosEvaluacion, GuardarEspecificacionesEvaluacion } from '@/api/evaluacionEquipo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
-import { CampoEvaluacion } from '@/componentes/CampoEvaluacion';
 import { EditarEspecificacionesModal } from '@/componentes/EditarEspecificacionesModal';
 import { EspecificacionesEquipo } from '@/componentes/EspecificacionesEquipo';
 import { TipoEquipoEvaluacion } from '@/componentes/TipoEquipoEvaluacion';
@@ -39,7 +38,7 @@ import {
   type FormaPlato,
 } from '@/utilidades/ensayos';
 import { tituloEquipoEvaluacion } from '@/utilidades/evaluaciones';
-import { cantidadCeldasEfectiva, pendienteDeTipo, posicionesDelTipo, tipoEquipoEfectivo } from '@/utilidades/evaluacionEquipo';
+import { cantidadCeldasEfectiva, observacionesDeEnsayos, pendienteDeTipo, posicionesDelTipo, tipoEquipoEfectivo } from '@/utilidades/evaluacionEquipo';
 import type { TipoFormato } from '@/utilidades/formatoEquipo';
 
 /**
@@ -83,7 +82,6 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
 
   const [editForma, setForma] = useState<FormaPlato | null>(null);
   const [editado, setEditado] = useState<{ pesaje: FilaPesajeEdit[]; grupos: GrupoEdit[] } | null>(null);
-  const [motivo, setMotivo] = useState<string | null>(null);
   const [guardando, setGuardando] = useState<'borrador' | 'final' | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
   const [editarEspec, setEditarEspec] = useState(false);
@@ -105,7 +103,6 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
   // Al cambiar la forma del plato cambia el número de posiciones: se ajusta cada grupo
   const grupos = (editado?.grupos ?? base.grupos).map((g) => ({ ...g, lecturas: Array.from({ length: posiciones }, (_, i) => g.lecturas[i] ?? '') }));
   const critico = t?.ensayos?.critico ?? false;
-  const motivoTexto = motivo ?? t?.ensayos?.motivoCritico ?? '';
   const enTelefono = pendienteDeTipo(w.pendientes, 'ensayos') !== null;
   const bloqueada = t?.etapas.find((e) => e.codigo === 'ensayos')?.estado === 'bloqueado';
   const editable = w.puedeRegistrar && !bloqueada;
@@ -116,6 +113,8 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
   const pCalc = calcularPesaje(clase, e, pesaje);
   const criticosLocales = erroresCriticos(clase, e, pesaje, grupos);
   const hayCritico = critico || criticosLocales.length > 0;
+  // Observaciones automáticas (sin motivo escrito): en vivo con lo que hay en pantalla; si no se pueden calcular aquí, las del servidor
+  const observaciones = criticosLocales.length > 0 || (clase && e) ? observacionesDeEnsayos(clase, e, pesaje, grupos, unidad) : (t?.ensayos?.observaciones ?? []);
   const bloqueo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, true, posicionesTipo, maxDec);
 
   const cambiarPesaje = (i: number, campo: keyof FilaPesajeEdit, valor: string) =>
@@ -145,7 +144,6 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
       if (pes.some((f) => f.indicacion === null)) return { error: 'Para finalizar los ensayos completa la indicación I de todas las cargas de pesaje.' };
       if (ecc.length === 0) return { error: 'Para finalizar los ensayos agrega una prueba de excentricidad.' };
       if (ecc.some((g) => g.lecturas.some((l) => l === null))) return { error: 'Para finalizar los ensayos completa todas las posiciones de la excentricidad.' };
-      if (hayCritico && (motivoTexto.trim().length < 3 || motivoTexto.trim().length > 300)) return { error: 'Hay lecturas fuera del EMP (error crítico): escribe el motivo (3 a 300 caracteres).' };
     }
     return {
       cuerpo: {
@@ -156,7 +154,6 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
         tipoEquipo: tipo,
         ...(cantidadCeldas !== null ? { cantidadCeldas } : {}),
         ...(posicionesTipo !== null ? { posiciones: posicionesTipo } : {}),
-        ...(motivoTexto.trim() ? { motivoErrorCritico: motivoTexto.trim() } : {}),
       },
     };
   }
@@ -268,7 +265,7 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
           )}
           {critico && (
             <View style={{ marginTop: 12 }}>
-              <Aviso tipo="error" mensaje="El servidor detectó un error crítico en los ensayos. Para finalizar escribe el motivo al final de la pantalla." />
+              <Aviso tipo="error" mensaje="El servidor detectó lecturas fuera del margen de error (EMP). Quedarán registradas en las observaciones del informe." />
             </View>
           )}
 
@@ -453,8 +450,17 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
               <Text style={estilos.criticoTexto}>
                 {criticosLocales[0] ? textoErrorCritico(criticosLocales[0], unidad) : 'El servidor detectó lecturas fuera del EMP en los ensayos.'}
               </Text>
-              <Text style={estilos.criticoAyuda}>Corrige la lectura, o para finalizar escribe el motivo: queda registrado en el Informe de Evaluación.</Text>
-              <CampoEvaluacion etiqueta="Motivo del error crítico" valor={motivoTexto} onCambio={(v) => setMotivo(v.slice(0, 300))} largo contador={300} editable={editable} testID="ensayos-motivo" />
+              <Text style={estilos.criticoAyuda}>Quedará registrado en las observaciones del informe. Puedes corregir la lectura o finalizar los ensayos así.</Text>
+              {observaciones.length > 0 && (
+                <View style={{ gap: 4 }} testID="observaciones-ensayos">
+                  <Text style={estilos.criticoTitulo}>OBSERVACIONES AUTOMÁTICAS</Text>
+                  {observaciones.map((o) => (
+                    <Text key={o} style={estilos.criticoTexto}>
+                      • {o}
+                    </Text>
+                  ))}
+                </View>
+              )}
             </View>
           )}
 

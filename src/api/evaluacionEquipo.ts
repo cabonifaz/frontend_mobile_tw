@@ -86,9 +86,13 @@ export interface EnsayosEvaluacion {
   excentricidad: GrupoExcentricidadEvaluacion[];
   formaPlato: string | null;
   critico: boolean;
+  /** Ya no se pide: solo viene en informes anteriores al cambio. */
   motivoCritico: string | null;
   /** El técnico cambió Cap. máx, d o e después de guardar los ensayos: hay que volver a guardarlos para recalcular el error y el EMP. */
   porRecalcular?: boolean;
+  /** Una línea por lectura fuera del EMP, armada por el servidor con las lecturas guardadas (el técnico no escribe motivo). */
+  observaciones?: string[];
+  resultadoGlobal?: 'dentro' | 'fuera' | null;
 }
 
 /** Estado de un componente: B bueno · R regular · M malo · NA no aplica. */
@@ -215,6 +219,7 @@ export interface GuardarEnsayosEvaluacion {
   excentricidad: { carga: number; lecturas: (number | null)[] }[];
   forma?: string;
   finalizar?: boolean;
+  /** Obsoleto: el servidor ya no lo pide. Colas viejas del teléfono pueden traerlo; no se envía. */
   motivoErrorCritico?: string;
   /** Posiciones de excentricidad cuando las define el tipo de equipo (una por celda de carga). */
   posiciones?: number;
@@ -298,7 +303,9 @@ export async function guardarEspecificacionesEvaluacion(token: string, idEvaluac
 
 export async function guardarEnsayosEvaluacion(token: string, idEvaluacion: number, idEquipo: number, g: GuardarEnsayosEvaluacion, diferido?: EnvioDiferido): Promise<void> {
   if (entorno.usarMock) return mockEvaluacionEquipo.guardarEnsayos(idEvaluacion, idEquipo, g);
-  await solicitar<unknown>(`${base(idEvaluacion, idEquipo)}/ensayos`, { token, metodo: 'PUT', cuerpo: g, diferido });
+  const { motivoErrorCritico: _obsoleto, ...cuerpo } = g;
+  void _obsoleto;
+  await solicitar<unknown>(`${base(idEvaluacion, idEquipo)}/ensayos`, { token, metodo: 'PUT', cuerpo, diferido });
 }
 
 export async function guardarCabeceraEvaluacion(token: string, idEvaluacion: number, idEquipo: number, c: GuardarCabeceraEvaluacion, capturadoEn: string, diferido?: EnvioDiferido): Promise<void> {
