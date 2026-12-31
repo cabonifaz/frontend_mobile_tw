@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,8 @@ import type { EnsayosEvaluacion, GuardarEnsayosEvaluacion } from '@/api/evaluaci
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { CampoEvaluacion } from '@/componentes/CampoEvaluacion';
+import { EspecificacionesEquipo } from '@/componentes/EspecificacionesEquipo';
+import { TipoEquipoEvaluacion } from '@/componentes/TipoEquipoEvaluacion';
 import { TituloSeccion } from '@/componentes/EtiquetaEstado';
 import { MarcoEvaluacionEquipo } from '@/componentes/MarcoEvaluacionEquipo';
 import { useTrabajoEvaluacion } from '@/hooks/useTrabajoEvaluacion';
@@ -18,7 +20,6 @@ import {
   cargasPesajeSugeridas,
   decimalesMaximos,
   formatoError,
-  formatoMiles,
   indicacionInvalida,
   leerLectura,
   limpiarIndicacion,
@@ -27,7 +28,8 @@ import {
   type FormaPlato,
 } from '@/utilidades/ensayos';
 import { tituloEquipoEvaluacion } from '@/utilidades/evaluaciones';
-import { pendienteDeTipo } from '@/utilidades/evaluacionEquipo';
+import { cantidadCeldasEfectiva, pendienteDeTipo, posicionesDelTipo, tipoEquipoEfectivo } from '@/utilidades/evaluacionEquipo';
+import type { TipoFormato } from '@/utilidades/formatoEquipo';
 
 /**
  * M18 — Etapa «Ensayos y Calibración» de un equipo de la evaluación (pesaje y excentricidad). Bloqueada hasta guardar las variables ambientales.
@@ -72,9 +74,16 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
   const [guardando, setGuardando] = useState<'borrador' | 'final' | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
 
+  // Tipo de equipo (el guardado, el sugerido por la clasificación o el que elija el técnico): define las posiciones de la excentricidad (una por celda de carga)
+  const [editTipo, setEditTipo] = useState<TipoFormato | null>(null);
+  const [editCantidad, setEditCantidad] = useState<number | null>(null);
+  const tipo: TipoFormato = editTipo ?? (t ? tipoEquipoEfectivo(t) : 'otros');
+  const cantidadCeldas = cantidadCeldasEfectiva(tipo, editCantidad ?? t?.cantidadCeldas);
+  const posicionesTipo = posicionesDelTipo(tipo, cantidadCeldas);
+
   const forma = editForma ?? ((t?.ensayos?.formaPlato as FormaPlato | null) ?? 'rectangular');
-  const posiciones = posicionesDe(forma);
-  const base = useMemo(() => desdeServidor(t?.ensayos ?? null, t?.equipo.capacidadMax ?? null, posiciones), [t?.ensayos, t?.equipo.capacidadMax, posiciones]);
+  const posiciones = posicionesDe(forma, posicionesTipo);
+  const base = desdeServidor(t?.ensayos ?? null, t?.equipo.capacidadMax ?? null, posiciones);
   const pesaje = editado?.pesaje ?? base.pesaje;
   // Al cambiar la forma del plato cambia el número de posiciones: se ajusta cada grupo
   const grupos = (editado?.grupos ?? base.grupos).map((g) => ({ ...g, lecturas: Array.from({ length: posiciones }, (_, i) => g.lecturas[i] ?? '') }));
@@ -114,7 +123,16 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
       if (critico && (motivoTexto.trim().length < 3 || motivoTexto.trim().length > 300)) return { error: 'Hay un error crítico: escribe el motivo (3 a 300 caracteres).' };
     }
     return {
-      cuerpo: { pesaje: pes, excentricidad: ecc, forma, finalizar, ...(motivoTexto.trim() ? { motivoErrorCritico: motivoTexto.trim() } : {}) },
+      cuerpo: {
+        pesaje: pes,
+        excentricidad: ecc,
+        forma,
+        finalizar,
+        tipoEquipo: tipo,
+        ...(cantidadCeldas !== null ? { cantidadCeldas } : {}),
+        ...(posicionesTipo !== null ? { posiciones: posicionesTipo } : {}),
+        ...(motivoTexto.trim() ? { motivoErrorCritico: motivoTexto.trim() } : {}),
+      },
     };
   }
 
@@ -156,9 +174,17 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
             <Ionicons name="information-circle-outline" size={20} color={colores.primario} />
             <Text style={estilos.infoTexto}>
               Digita la carga L y la indicación I. El error E, el EMP y la conformidad los calcula el servidor al guardar.
-              {t.equipo.capacidadMax ? ` Capacidad máxima: ${formatoMiles(t.equipo.capacidadMax)}.` : ''}
             </Text>
           </View>
+          <TipoEquipoEvaluacion
+            tipo={tipo}
+            cantidadCeldas={cantidadCeldas}
+            onTipo={setEditTipo}
+            onCantidadCeldas={setEditCantidad}
+            editable={editable}
+            ayuda="Según el tipo cambian las celdas de carga y las posiciones de la excentricidad."
+          />
+          <EspecificacionesEquipo clase={t.equipo.clase} capacidadMax={t.equipo.capacidadMax} d={t.equipo.d} e={t.equipo.e} />
           {bloqueada && (
             <View style={{ marginTop: 12 }}>
               <Aviso mensaje="Primero guarda las variables ambientales para habilitar los ensayos." />
@@ -213,14 +239,14 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
           {maxDec !== null && <Text style={estilos.ayuda}>{avisoIndicacion(maxDec)}</Text>}
 
           <TituloSeccion texto="EXCENTRICIDAD" />
-          <Text style={estilos.ayuda}>Forma del plato: {textoPosiciones(forma)}.</Text>
-          <View style={estilos.chips}>
+          <Text style={estilos.ayuda}>{posicionesTipo === null ? `Forma del plato: ${textoPosiciones(forma)}.` : textoPosiciones(forma, posicionesTipo)}.</Text>
+          {posicionesTipo === null && <View style={estilos.chips}>
             {FORMAS.map((f) => (
               <Pressable key={f.valor} onPress={() => editable && setForma(f.valor)} style={[estilos.chip, forma === f.valor && estilos.chipActivo]} accessibilityRole="button" accessibilityState={{ selected: forma === f.valor }}>
                 <Text style={[estilos.chipTexto, forma === f.valor && { color: colores.blanco }]}>{f.texto}</Text>
               </Pressable>
             ))}
-          </View>
+          </View>}
           {grupos.map((g, i) => (
             <View key={i} style={[estilos.tarjeta, { marginTop: 10 }]}>
               <View style={estilos.fila}>

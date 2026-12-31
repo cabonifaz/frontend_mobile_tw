@@ -13,19 +13,33 @@ import {
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { CampoEvaluacion } from '@/componentes/CampoEvaluacion';
+import { TipoEquipoEvaluacion } from '@/componentes/TipoEquipoEvaluacion';
 import { TituloSeccion } from '@/componentes/EtiquetaEstado';
 import { MarcoEvaluacionEquipo } from '@/componentes/MarcoEvaluacionEquipo';
 import { useTrabajoEvaluacion } from '@/hooks/useTrabajoEvaluacion';
 import { colores, radios } from '@/tema/colores';
 import { tituloEquipoEvaluacion } from '@/utilidades/evaluaciones';
-import { ESTADOS_COMPONENTE, MAX_CELDAS, MAX_TEXTO_LARGO, MIN_TEXTO_RESULTADO, cabeceraVacia, pendienteDeTipo, pendientesCabecera } from '@/utilidades/evaluacionEquipo';
+import {
+  ESTADOS_COMPONENTE,
+  MAX_CELDAS,
+  MAX_TEXTO_LARGO,
+  MIN_TEXTO_RESULTADO,
+  cabeceraVacia,
+  cantidadCeldasEfectiva,
+  celdasDelTipo,
+  pendienteDeTipo,
+  pendientesCabecera,
+  tipoEquipoEfectivo,
+} from '@/utilidades/evaluacionEquipo';
+import type { TipoFormato } from '@/utilidades/formatoEquipo';
 import { leerNumero } from '@/utilidades/trabajo';
 
 /**
  * M18 — Etapa «Cabecera del informe» del Informe de Evaluación de un equipo (basada en la ficha «Evaluación de Equipos en Oficina» del sistema de escritorio):
  *  - Condiciones iniciales: CIE, fecha de evaluación, fuente / enciende / pesa (Sí-No) y detalle de la condición.
  *  - Estado de los componentes del indicador y de la plataforma: B bueno · R regular · M malo · N/A no aplica (por defecto N/A).
- *  - Celdas de carga (señal en vacío, balanceo, aislamiento), tiempo de ejecución.
+ *  - Tipo de equipo (la misma lista de Detalle Serv. de una OS) y celdas de carga (señal en vacío, balanceo, aislamiento) según el tipo: laboratorio, sobremesa y
+ *    determinadora no tienen; unicelda 1, plataforma 4 y camiones las que se indiquen; «otros» libre. Tiempo de ejecución.
  *  - Resultado: detalle de la evaluación, resumen del resultado (visible en el presupuesto) y recomendaciones para la próxima intervención.
  * Sin señal se guarda en el teléfono y se envía sola. El servidor valida la etapa al finalizar el equipo.
  */
@@ -45,6 +59,12 @@ function CabeceraDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; i
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
 
   const c: CabeceraEvaluacion = editada ?? t?.cabecera ?? cabeceraVacia();
+  // El tipo de equipo: lo que eligió el técnico aquí, lo guardado o lo que sugiere la clasificación del equipo
+  const tipo: TipoFormato = (editada?.tipoEquipo as TipoFormato | null | undefined) ?? (t ? tipoEquipoEfectivo(t) : 'otros');
+  const cantidadCeldas = cantidadCeldasEfectiva(tipo, editada?.cantidadCeldas ?? t?.cantidadCeldas);
+  const reglaCeldas = celdasDelTipo(tipo, cantidadCeldas);
+  const filasCelda: CeldaEvaluacion[] =
+    reglaCeldas.modo === 'fija' ? Array.from({ length: reglaCeldas.n }, (_, i) => c.celdas[i] ?? { celda: '', senalEnVacio: '', balanceo: '', aislamiento: '' }) : c.celdas;
   const editable = w.puedeRegistrar;
   const enTelefono = pendienteDeTipo(w.pendientes, 'cabecera') !== null;
   const faltan = pendientesCabecera(c);
@@ -54,7 +74,7 @@ function CabeceraDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; i
   function cambiarComponente(grupo: 'indicador' | 'plataforma', clave: string, valor: EstadoComponente) {
     cambiar({ estadoComponentes: { ...c.estadoComponentes, [grupo]: { ...c.estadoComponentes[grupo], [clave]: valor } } });
   }
-  const cambiarCelda = (i: number, p: Partial<CeldaEvaluacion>) => cambiar({ celdas: c.celdas.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const cambiarCelda = (i: number, p: Partial<CeldaEvaluacion>) => cambiar({ celdas: filasCelda.map((x, j) => (j === i ? { ...x, ...p } : x)) });
 
   async function guardar() {
     setIntento(true);
@@ -73,7 +93,15 @@ function CabeceraDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; i
         ...c,
         condiciones: { ...c.condiciones, cie: c.condiciones.cie?.trim() || null, fechaEvaluacion: fecha || null, detalleCondicion: c.condiciones.detalleCondicion?.trim() || null },
         estadoComponentes: { indicador: completar(COMPONENTES_INDICADOR, c.estadoComponentes.indicador), plataforma: completar(COMPONENTES_PLATAFORMA, c.estadoComponentes.plataforma) },
-        celdas: c.celdas.filter((x) => x.celda.trim() || x.senalEnVacio.trim() || x.balanceo.trim() || x.aislamiento.trim()),
+        celdas:
+          reglaCeldas.modo === 'ninguna'
+            ? []
+            : filasCelda
+                .slice(0, reglaCeldas.n)
+                .map((x, i) => (reglaCeldas.modo === 'fija' && !x.celda.trim() ? { ...x, celda: String(i + 1) } : x))
+                .filter((x) => x.senalEnVacio.trim() || x.balanceo.trim() || x.aislamiento.trim() || (reglaCeldas.modo === 'libre' && x.celda.trim())),
+        tipoEquipo: tipo,
+        cantidadCeldas,
         detalleResultado: c.detalleResultado?.trim() || null,
         resumenResultado: c.resumenResultado?.trim() || null,
         recomendaciones: c.recomendaciones?.trim() || null,
@@ -135,12 +163,23 @@ function CabeceraDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; i
             ))}
           </View>
 
-          <TituloSeccion texto="CELDAS" />
-          {c.celdas.map((x, i) => (
+          <TituloSeccion texto="TIPO DE EQUIPO" />
+          <TipoEquipoEvaluacion
+            tipo={tipo}
+            cantidadCeldas={cantidadCeldas}
+            onTipo={(v) => cambiar({ tipoEquipo: v, cantidadCeldas: cantidadCeldasEfectiva(v, cantidadCeldas) })}
+            onCantidadCeldas={(n) => cambiar({ tipoEquipo: tipo, cantidadCeldas: n })}
+            editable={editable}
+            ayuda="Según el tipo se piden más o menos celdas de carga."
+          />
+
+          {reglaCeldas.modo !== 'ninguna' && <TituloSeccion texto="CELDAS" />}
+          {reglaCeldas.modo === 'ninguna' && <Text style={estilos.sinCeldas}>Este tipo de equipo no lleva celdas de carga.</Text>}
+          {filasCelda.map((x, i) => (
             <View key={i} style={[estilos.tarjeta, { marginBottom: 10 }]}>
               <View style={estilos.celdaCabecera}>
                 <Text style={estilos.celdaTitulo}>Celda {i + 1}</Text>
-                {editable && (
+                {editable && reglaCeldas.modo === 'libre' && (
                   <Pressable onPress={() => cambiar({ celdas: c.celdas.filter((_, j) => j !== i) })} hitSlop={10} accessibilityLabel="Quitar celda">
                     <Ionicons name="remove-circle-outline" size={22} color={colores.error} />
                   </Pressable>
@@ -152,7 +191,7 @@ function CabeceraDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; i
               <CampoEvaluacion etiqueta="Aislamiento" valor={x.aislamiento} onCambio={(v) => cambiarCelda(i, { aislamiento: v.slice(0, 40) })} editable={editable} />
             </View>
           ))}
-          {editable && c.celdas.length < MAX_CELDAS && (
+          {editable && reglaCeldas.modo === 'libre' && c.celdas.length < MAX_CELDAS && (
             <Pressable onPress={() => cambiar({ celdas: [...c.celdas, { celda: '', senalEnVacio: '', balanceo: '', aislamiento: '' }] })} style={estilos.agregar} accessibilityRole="button" testID="agregar-celda">
               <Ionicons name="add-circle-outline" size={20} color={colores.primario} />
               <Text style={estilos.agregarTexto}>Agregar celda</Text>
@@ -268,6 +307,7 @@ const estilos = StyleSheet.create({
   chipTexto: { fontSize: 13.5, fontWeight: '700', color: colores.titulo },
   celdaCabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8 },
   celdaTitulo: { fontSize: 14, fontWeight: '800', color: colores.textoSecundario },
+  sinCeldas: { color: colores.textoSecundario, fontSize: 13.5, marginTop: 14 },
   agregar: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   agregarTexto: { color: colores.primario, fontWeight: '700', fontSize: 14.5 },
 });

@@ -10,6 +10,7 @@ import type {
   TrabajoEvaluacionEquipo,
 } from '@/api/evaluacionEquipo';
 import { fechaLimaHoy } from './agenda';
+import { TIPOS_FORMATO, posicionesPorTipo, tipoFormatoDe, type TipoFormato } from './formatoEquipo';
 
 /**
  * M18 — Reglas del trabajo por equipo de una evaluación que se resuelven en la app (funciones puras): lo guardado en el teléfono se superpone al último dato descargado
@@ -55,6 +56,45 @@ export interface TrabajoEvaluacionVista extends Omit<TrabajoEvaluacionEquipo, 'e
 export const pendienteDeTipo = (lista: readonly PendienteEvaluacionEquipo[], tipo: PendienteEvaluacionEquipo['tipo']): PendienteEvaluacionEquipo | null =>
   lista.find((p) => p.tipo === tipo) ?? null;
 
+/** Cuántas celdas de carga tiene por defecto un camión cuando el técnico aún no lo indica (igual que en una OS). */
+export const CELDAS_CAMION_POR_DEFECTO = 4;
+
+/** El tipo de equipo con que se trabaja: el guardado o, si aún no se eligió, el que sugiere la clasificación del equipo (misma regla que Detalle Serv. de una OS). */
+export function tipoEquipoEfectivo(t: Pick<TrabajoEvaluacionEquipo, 'tipoEquipo' | 'tipoEquipoSugerido'>): TipoFormato {
+  const valido = (x: string | null | undefined): x is TipoFormato => TIPOS_FORMATO.some((o) => o.valor === x);
+  if (valido(t.tipoEquipo)) return t.tipoEquipo;
+  return valido(t.tipoEquipoSugerido) ? t.tipoEquipoSugerido : tipoFormatoDe(null, null);
+}
+
+/** Camiones: cuántas celdas de carga se piden (la cantidad guardada o 4); cualquier otro tipo no usa la cantidad. */
+export const cantidadCeldasEfectiva = (tipo: TipoFormato, cantidad: number | null | undefined): number | null =>
+  tipo === 'camiones' ? Math.min(Math.max(Math.trunc(cantidad ?? CELDAS_CAMION_POR_DEFECTO) || CELDAS_CAMION_POR_DEFECTO, 1), 12) : null;
+
+/** Posiciones de excentricidad que define el tipo (una por celda de carga: unicelda 1, plataforma 4, camiones N); null = las define la forma del plato. */
+export const posicionesDelTipo = (tipo: TipoFormato, cantidad: number | null | undefined): number | null =>
+  posicionesPorTipo(tipo, cantidadCeldasEfectiva(tipo, cantidad) ?? 4);
+
+/**
+ * Celdas de la cabecera según el tipo (igual que el servidor): laboratorio, sobremesa y determinadora no tienen; unicelda 1 y plataforma 4 fijas; camiones las que
+ * tenga; «otros» libre (se agregan y quitan).
+ */
+export function celdasDelTipo(tipo: TipoFormato, cantidad: number | null | undefined): { modo: 'ninguna' | 'fija' | 'libre'; n: number } {
+  switch (tipo) {
+    case 'laboratorio':
+    case 'sobremesa':
+    case 'determinadora':
+      return { modo: 'ninguna', n: 0 };
+    case 'unicelda':
+      return { modo: 'fija', n: 1 };
+    case 'plataforma':
+      return { modo: 'fija', n: 4 };
+    case 'camiones':
+      return { modo: 'fija', n: cantidadCeldasEfectiva('camiones', cantidad) ?? CELDAS_CAMION_POR_DEFECTO };
+    default:
+      return { modo: 'libre', n: MAX_CELDAS };
+  }
+}
+
 /** Una cabecera nueva: fecha de hoy, todos los componentes en «N/A» y sin celdas. */
 export function cabeceraVacia(hoy: string = fechaLimaHoy()): CabeceraEvaluacion {
   return {
@@ -96,6 +136,11 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
   const variables = pv ? (pv.cuerpo as GuardarVariablesEvaluacion) : t.variables;
   const ensayosGuardados = pe ? (pe.cuerpo as GuardarEnsayosEvaluacion) : null;
   const cabecera = pc ? (pc.cuerpo as CabeceraEvaluacion) : t.cabecera;
+  // El tipo de equipo lo pueden haber guardado Ensayos o la Cabecera: vale el más reciente que lo traiga
+  const conTipo = [pe, pc]
+    .filter((p): p is PendienteEvaluacionEquipo => !!p && !!(p.cuerpo as { tipoEquipo?: string | null }).tipoEquipo)
+    .sort((a, b) => b.capturadoEn.localeCompare(a.capturadoEn))[0];
+  const tipoLocal = conTipo?.cuerpo as { tipoEquipo?: string | null; cantidadCeldas?: number | null } | undefined;
   const fotos = t.fotos ?? { evidencias: FOTOS_POR_DEFECTO, adicionales: 0 };
   const variablesListas = !!pv || t.etapas.find((e) => e.codigo === 'variables')?.estado === 'conforme';
 
@@ -132,6 +177,8 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
         }
       : t.ensayos,
     cabecera,
+    tipoEquipo: tipoLocal?.tipoEquipo ?? t.tipoEquipo ?? null,
+    cantidadCeldas: tipoLocal ? (tipoLocal.cantidadCeldas ?? null) : (t.cantidadCeldas ?? null),
     fotos,
     etapas,
     cierreProvisional,

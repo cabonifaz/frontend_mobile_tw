@@ -522,6 +522,9 @@ export const mockEvaluacionEquipo = {
           }
         : null,
       cabecera: s.cabecera,
+      tipoEquipo: s.cabecera?.tipoEquipo ?? s.ensayos?.tipoEquipo ?? null,
+      tipoEquipoSugerido: 'plataforma',
+      cantidadCeldas: s.cabecera?.cantidadCeldas ?? s.ensayos?.cantidadCeldas ?? null,
       fotos: {
         evidencias: CODIGOS_FOTO_DEMO.map(([codigo, nombre, descripcion, obligatoria]) => ({
           codigo, nombre, descripcion, obligatoria, estado: s.fotos.has(codigo) ? 'aprobada' : 'pendiente', idEvidencia: s.fotos.has(codigo) ? 1 : null, capturadaEn: null,

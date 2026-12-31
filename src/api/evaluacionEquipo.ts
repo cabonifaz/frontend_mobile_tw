@@ -35,6 +35,8 @@ export interface EquipoEvaluacionTrabajo {
   marca: string | null;
   modelo: string | null;
   numSerie: string | null;
+  /** Clase de exactitud (I, II, III, IIII). */
+  clase?: string | null;
   /** Capacidad máxima, d y e en la unidad del equipo (sirven para sugerir cargas y limitar decimales). */
   capacidadMax: number | null;
   d: number | null;
@@ -126,6 +128,10 @@ export interface CabeceraEvaluacion {
   /** Visible en el presupuesto. */
   resumenResultado: string | null;
   recomendaciones: string | null;
+  /** Tipo de equipo del formato (laboratorio, sobremesa, unicelda, plataforma, camiones, determinadora, otros): lo que se envía; el servidor lo devuelve en `TrabajoEvaluacionEquipo.tipoEquipo`. */
+  tipoEquipo?: string | null;
+  /** Camiones: cuántas celdas de carga tiene (1 a 12). */
+  cantidadCeldas?: number | null;
 }
 
 export interface FotoEvaluacion {
@@ -160,6 +166,10 @@ export interface TrabajoEvaluacionEquipo {
   cabecera: CabeceraEvaluacion | null;
   fotos: FotosEvaluacion | null;
   informe: InformeEvaluacion | null;
+  /** Tipo de equipo guardado (null = aún no se eligió); `tipoEquipoSugerido` sale de la clasificación del equipo. Mismo catálogo que Detalle Serv. de una OS. */
+  tipoEquipo?: string | null;
+  tipoEquipoSugerido?: string | null;
+  cantidadCeldas?: number | null;
 }
 
 // ── Cuerpos que se envían (los mismos que se guardan en la cola) ──
@@ -175,6 +185,10 @@ export interface GuardarEnsayosEvaluacion {
   forma?: string;
   finalizar?: boolean;
   motivoErrorCritico?: string;
+  /** Posiciones de excentricidad cuando las define el tipo de equipo (una por celda de carga). */
+  posiciones?: number;
+  tipoEquipo?: string;
+  cantidadCeldas?: number;
 }
 
 export type GuardarCabeceraEvaluacion = CabeceraEvaluacion;
