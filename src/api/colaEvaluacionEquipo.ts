@@ -10,9 +10,11 @@ import {
   guardarCabeceraEvaluacion,
   guardarEnsayosEvaluacion,
   guardarCopiaPdfEvaluacion,
+  guardarEspecificacionesEvaluacion,
   guardarVariablesEvaluacion,
   type GuardarCabeceraEvaluacion,
   type GuardarEnsayosEvaluacion,
+  type GuardarEspecificacionesEvaluacion,
   type GuardarVariablesEvaluacion,
 } from './evaluacionEquipo';
 import type { Ubicacion } from './ruta';
@@ -23,17 +25,18 @@ import type { Ubicacion } from './ruta';
  *
  *  - Un pendiente por «documento» (tipo + técnico + evaluación + equipo): guardar de nuevo REEMPLAZA al anterior. Las fotos se reemplazan por código; las
  *    «adicionales» se acumulan.
- *  - Orden de envío por equipo: variables → ensayos → cabecera → fotos → cierre. Las variables, ensayos, cabecera y fotos las envía el paso «evaluacionEquipos» del sincronizador
+ *  - Orden de envío por equipo: variables → especificaciones (Cap. máx, d y e) → ensayos → cabecera → fotos → cierre. Las variables, ensayos, cabecera y fotos las envía el paso «evaluacionEquipos» del sincronizador
  *    (después de iniciar la evaluación); los cierres, en su propio paso, justo antes de finalizar la evaluación.
  *  - Una acción que el servidor rechaza por una regla de negocio se descarta y se avisa; el 5xx se reintenta hasta 10 veces; sin señal se corta y se conserva.
  *  - Se guarda en UN archivo por técnico en la carpeta de documentos (`cola-evaluacion-equipo-{idUsuario}.json`); las fotos se copian a `evaluacion-fotos-pendientes`.
  *    Sin el módulo de archivos (app instalada anterior) no se guarda nada y se mantiene el aviso «exige conexión».
  */
 
-export type TipoEvaluacionEquipo = 'variables' | 'ensayos' | 'cabecera' | 'foto' | 'cierre';
-const ORDEN: Record<TipoEvaluacionEquipo, number> = { variables: 0, ensayos: 1, cabecera: 2, foto: 3, cierre: 4 };
+export type TipoEvaluacionEquipo = 'variables' | 'especificaciones' | 'ensayos' | 'cabecera' | 'foto' | 'cierre';
+const ORDEN: Record<TipoEvaluacionEquipo, number> = { variables: 0, especificaciones: 1, ensayos: 2, cabecera: 3, foto: 4, cierre: 5 };
 const NOMBRE: Record<TipoEvaluacionEquipo, string> = {
   variables: 'las variables ambientales',
+  especificaciones: 'el ajuste de capacidad, d y e',
   ensayos: 'los ensayos',
   cabecera: 'la cabecera del informe',
   foto: 'una foto',
@@ -52,7 +55,7 @@ export interface PendienteEvaluacionEquipo {
   /** "TW-0101 · Balanza", para los avisos. */
   equipo: string;
   tipo: TipoEvaluacionEquipo;
-  cuerpo: GuardarVariablesEvaluacion | GuardarEnsayosEvaluacion | GuardarCabeceraEvaluacion | Record<string, never>;
+  cuerpo: GuardarVariablesEvaluacion | GuardarEspecificacionesEvaluacion | GuardarEnsayosEvaluacion | GuardarCabeceraEvaluacion | Record<string, never>;
   /** Solo en las fotos. */
   codigoFoto?: string;
   nombreFoto?: string;
@@ -261,6 +264,19 @@ export async function guardarVariablesEvaluacionOEncolar(token: string, d: Datos
   }
 }
 
+/** Ajuste de Cap. máx, d y e: se envía; sin señal queda en el teléfono (con la hora del cambio) y se envía antes que los ensayos. */
+export async function guardarEspecificacionesEvaluacionOEncolar(token: string, d: DatosEquipoEvaluacion, g: GuardarEspecificacionesEvaluacion): Promise<ResultadoGuardadoEvaluacion> {
+  const capturadoEn = new Date().toISOString();
+  try {
+    await guardarEspecificacionesEvaluacion(token, d.idEvaluacion, d.idEquipo, g, capturadoEn);
+    return { estado: 'enviado' };
+  } catch (e) {
+    if (!sinSenal(e)) throw e;
+    await encolar(d, 'especificaciones', g, capturadoEn);
+    return { estado: 'en_telefono', mensaje: MENSAJE_EVALUACION_EN_TELEFONO };
+  }
+}
+
 export async function guardarEnsayosEvaluacionOEncolar(token: string, d: DatosEquipoEvaluacion, g: GuardarEnsayosEvaluacion): Promise<ResultadoGuardadoEvaluacion> {
   try {
     await guardarEnsayosEvaluacion(token, d.idEvaluacion, d.idEquipo, g);
@@ -352,6 +368,8 @@ async function enviar(token: string, p: PendienteEvaluacionEquipo): Promise<void
   switch (p.tipo) {
     case 'variables':
       return guardarVariablesEvaluacion(token, p.idEvaluacion, p.idEquipo, p.cuerpo as GuardarVariablesEvaluacion, p.capturadoEn, diferido);
+    case 'especificaciones':
+      return guardarEspecificacionesEvaluacion(token, p.idEvaluacion, p.idEquipo, p.cuerpo as GuardarEspecificacionesEvaluacion, p.capturadoEn, diferido);
     case 'ensayos':
       return guardarEnsayosEvaluacion(token, p.idEvaluacion, p.idEquipo, p.cuerpo as GuardarEnsayosEvaluacion, diferido);
     case 'cabecera':

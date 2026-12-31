@@ -6,6 +6,7 @@ import type { ResumenMenu } from './menu';
 import type { AccionEvaluacion, Evaluacion, ResultadoCambioEvaluacion } from './evaluaciones';
 import type {
   CapturaFotoEvaluacion,
+  GuardarEspecificacionesEvaluacion,
   EtapaEvaluacion,
   GuardarCabeceraEvaluacion,
   GuardarEnsayosEvaluacion,
@@ -465,6 +466,7 @@ export const mockEvaluaciones = {
 /** M18 (modo demo): trabajo por equipo de una evaluación, en memoria. */
 interface EstadoEquipoEval {
   variables: GuardarVariablesEvaluacion | null;
+  especificaciones: GuardarEspecificacionesEvaluacion | null;
   ensayos: GuardarEnsayosEvaluacion | null;
   cabecera: GuardarCabeceraEvaluacion | null;
   fotos: Set<string>;
@@ -483,7 +485,7 @@ function estadoEquipoEvaluacion(idEvaluacion: number, idEquipo: number): EstadoE
   const k = `${idEvaluacion}.${idEquipo}`;
   let s = equiposEvalDemo.get(k);
   if (!s) {
-    s = { variables: null, ensayos: null, cabecera: null, fotos: new Set(), informeNumero: null };
+    s = { variables: null, especificaciones: null, ensayos: null, cabecera: null, fotos: new Set(), informeNumero: null };
     equiposEvalDemo.set(k, s);
   }
   return s;
@@ -509,7 +511,15 @@ export const mockEvaluacionEquipo = {
     const s = estadoEquipoEvaluacion(idEvaluacion, idEquipo);
     return {
       evaluacion: { idEvaluacion, numeroEvaluacion: ev.numeroEvaluacion, estado: ev.estado },
-      equipo: { ...eq, capacidadMax: 150, d: 0.05, e: 0.05 },
+      equipo: {
+        ...eq,
+        clase: 'III',
+        capacidadMax: s.especificaciones?.capMax ?? 150,
+        d: s.especificaciones?.d ?? 0.05,
+        e: s.especificaciones?.e ?? 0.05,
+        especificacionesOriginales: s.especificaciones ? { capacidadMax: 150, d: 0.05, e: 0.05 } : null,
+        ajuste: s.especificaciones ? { motivo: s.especificaciones.motivo ?? null, por: 'Tú (demo)', en: new Date().toISOString().slice(0, 19) } : null,
+      },
       etapas: etapasDemo(s),
       variables: s.variables,
       ensayos: s.ensayos
@@ -537,6 +547,14 @@ export const mockEvaluacionEquipo = {
   async guardarVariables(idEvaluacion: number, idEquipo: number, v: GuardarVariablesEvaluacion): Promise<void> {
     await esperar(250);
     estadoEquipoEvaluacion(idEvaluacion, idEquipo).variables = v;
+  },
+  async guardarEspecificaciones(idEvaluacion: number, idEquipo: number, g: GuardarEspecificacionesEvaluacion): Promise<void> {
+    await esperar(250);
+    const s = estadoEquipoEvaluacion(idEvaluacion, idEquipo);
+    const igual = g.capMax === 150 && g.d === 0.05 && g.e === 0.05;
+    if (!igual && (g.motivo ?? '').trim().length < 3) throw new ErrorApi('Indica el motivo del cambio (mínimo 3 caracteres).', 400, 1);
+    s.especificaciones = igual ? null : g;
+    if (s.ensayos) s.ensayos = { ...s.ensayos, finalizar: false }; // los ensayos se reabren: hay que volver a guardarlos
   },
   async guardarEnsayos(idEvaluacion: number, idEquipo: number, g: GuardarEnsayosEvaluacion): Promise<void> {
     await esperar(250);

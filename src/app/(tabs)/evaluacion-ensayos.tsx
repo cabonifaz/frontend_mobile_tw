@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { guardarEnsayosEvaluacionOEncolar } from '@/api/colaEvaluacionEquipo';
-import type { EnsayosEvaluacion, GuardarEnsayosEvaluacion } from '@/api/evaluacionEquipo';
+import { guardarEnsayosEvaluacionOEncolar, guardarEspecificacionesEvaluacionOEncolar } from '@/api/colaEvaluacionEquipo';
+import type { EnsayosEvaluacion, GuardarEnsayosEvaluacion, GuardarEspecificacionesEvaluacion } from '@/api/evaluacionEquipo';
 import { Aviso } from '@/componentes/Aviso';
 import { Boton } from '@/componentes/Boton';
 import { CampoEvaluacion } from '@/componentes/CampoEvaluacion';
+import { EditarEspecificacionesModal } from '@/componentes/EditarEspecificacionesModal';
 import { EspecificacionesEquipo } from '@/componentes/EspecificacionesEquipo';
 import { TipoEquipoEvaluacion } from '@/componentes/TipoEquipoEvaluacion';
 import { TituloSeccion } from '@/componentes/EtiquetaEstado';
@@ -73,6 +74,7 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
   const [intento, setIntento] = useState(false);
   const [guardando, setGuardando] = useState<'borrador' | 'final' | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
+  const [editarEspec, setEditarEspec] = useState(false);
 
   // Tipo de equipo (el guardado, el sugerido por la clasificación o el que elija el técnico): define las posiciones de la excentricidad (una por celda de carga)
   const [editTipo, setEditTipo] = useState<TipoFormato | null>(null);
@@ -136,6 +138,18 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
     };
   }
 
+  // Cap. máx, d y e: se ajustan solo para esta evaluación (con motivo) y se avisa a Jefatura; sin señal queda en el teléfono y se envía antes que los ensayos
+  async function ajustarEspecificaciones(g: GuardarEspecificacionesEvaluacion) {
+    if (!w.sesion || !w.datosCola) return;
+    const r = await guardarEspecificacionesEvaluacionOEncolar(w.sesion.token, w.datosCola, g);
+    const recalcular = !!t?.ensayos ? ' Vuelve a guardar los ensayos para recalcular el error y el EMP.' : '';
+    setMensaje({
+      tipo: 'info',
+      texto: r.estado === 'enviado' ? `Datos del equipo actualizados. Se avisó a Jefatura.${recalcular}` : `${r.mensaje}${recalcular}`,
+    });
+    void w.recargar();
+  }
+
   async function guardar(finalizar: boolean) {
     setIntento(true);
     setMensaje(null);
@@ -184,7 +198,34 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
             editable={editable}
             ayuda="Según el tipo cambian las celdas de carga y las posiciones de la excentricidad."
           />
-          <EspecificacionesEquipo clase={t.equipo.clase} capacidadMax={t.equipo.capacidadMax} d={t.equipo.d} e={t.equipo.e} />
+          <EspecificacionesEquipo
+            clase={t.equipo.clase}
+            capacidadMax={t.equipo.capacidadMax}
+            d={t.equipo.d}
+            e={t.equipo.e}
+            onEditar={w.puedeRegistrar ? () => setEditarEspec(true) : undefined}
+            originales={t.equipo.especificacionesOriginales}
+            porEnviar={t.especificacionesPorEnviar}
+          />
+          {!!t.equipo.ajuste && !!t.equipo.especificacionesOriginales && (
+            <Text style={estilos.ayuda} testID="nota-ajuste-especificaciones">
+              Ajustado en esta evaluación{t.equipo.ajuste.por ? ` por ${t.equipo.ajuste.por}` : ''}
+              {t.equipo.ajuste.motivo ? ` · Motivo: ${t.equipo.ajuste.motivo}` : ''}.{' '}
+              {t.especificacionesPorEnviar ? 'Se avisará a Jefatura cuando se envíe.' : 'Jefatura fue notificada.'}
+            </Text>
+          )}
+          {!!t.ensayos?.porRecalcular && (
+            <View style={{ marginTop: 12 }}>
+              <Aviso mensaje="Cambiaste la capacidad, d o e: vuelve a guardar y finalizar los ensayos para recalcular el error y el EMP con los valores nuevos." />
+            </View>
+          )}
+          <EditarEspecificacionesModal
+            visible={editarEspec}
+            onCerrar={() => setEditarEspec(false)}
+            actuales={{ capacidadMax: t.equipo.capacidadMax, d: t.equipo.d, e: t.equipo.e }}
+            originales={t.equipo.especificacionesOriginales ?? null}
+            onGuardar={ajustarEspecificaciones}
+          />
           {bloqueada && (
             <View style={{ marginTop: 12 }}>
               <Aviso mensaje="Primero guarda las variables ambientales para habilitar los ensayos." />

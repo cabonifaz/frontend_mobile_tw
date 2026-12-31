@@ -10,6 +10,7 @@ import type { Ubicacion } from './ruta';
  * M18 — Trabajo por equipo de una evaluación (Informe de Evaluación). Todo el contrato con el servidor de esta pantalla vive AQUÍ (tipos, rutas y mapeos): si el
  * back cambia un nombre de campo, se ajusta en este archivo.
  *   GET  api/movil/evaluaciones/{idEvaluacion}/equipos/{idEquipo}/trabajo              → etapas, variables, ensayos, cabecera, fotos e informe del equipo
+ *   PUT  …/especificaciones                                                             → el técnico ajusta Cap. máx, d y e SOLO en esta evaluación (motivo obligatorio; avisa a Jefatura)
  *   PUT  …/variables-ambientales | …/ensayos | …/cabecera                               → guardan (el móvil nunca envía E ni EMP: los calcula el servidor)
  *   POST …/evidencias/{codigo} (multipart)                                                       → una foto del registro fotográfico (la del informe no existe en la evaluación)
  *   GET  …/informe-pdf                                                                  → el Informe de Evaluación del equipo en PDF (solo con el informe generado; se guarda una copia en el teléfono)
@@ -41,6 +42,23 @@ export interface EquipoEvaluacionTrabajo {
   capacidadMax: number | null;
   d: number | null;
   e: number | null;
+  /** Los del equipo ANTES del ajuste del técnico en esta evaluación (null = nunca se ajustaron). Capacidad, d y e de arriba ya son los vigentes. */
+  especificacionesOriginales?: EspecificacionesEvaluacion | null;
+  /** Quién ajustó Cap. máx, d y e, cuándo y por qué (null = sin ajuste). */
+  ajuste?: AjusteEspecificacionesEvaluacion | null;
+}
+
+export interface EspecificacionesEvaluacion {
+  capacidadMax: number | null;
+  d: number | null;
+  e: number | null;
+}
+
+export interface AjusteEspecificacionesEvaluacion {
+  motivo: string | null;
+  por: string | null;
+  /** Hora de Lima sin zona. */
+  en: string | null;
 }
 
 export interface VariablesEvaluacion {
@@ -69,6 +87,8 @@ export interface EnsayosEvaluacion {
   formaPlato: string | null;
   critico: boolean;
   motivoCritico: string | null;
+  /** El técnico cambió Cap. máx, d o e después de guardar los ensayos: hay que volver a guardarlos para recalcular el error y el EMP. */
+  porRecalcular?: boolean;
 }
 
 /** Estado de un componente: B bueno · R regular · M malo · NA no aplica. */
@@ -179,6 +199,17 @@ export interface GuardarVariablesEvaluacion {
   procedencia: string;
 }
 
+/** Ajuste de Cap. máx, d y e (kg). El motivo es obligatorio (3 a 200) cuando los valores difieren de los del equipo. */
+export interface GuardarEspecificacionesEvaluacion {
+  capMax: number;
+  d: number;
+  e: number;
+  motivo?: string;
+}
+
+export const MAX_MOTIVO_ESPECIFICACIONES = 200;
+export const MIN_MOTIVO_ESPECIFICACIONES = 3;
+
 export interface GuardarEnsayosEvaluacion {
   pesaje: { carga: number; indicacion: number | null }[];
   excentricidad: { carga: number; lecturas: (number | null)[] }[];
@@ -257,6 +288,12 @@ export async function obtenerTrabajoEvaluacionConRespaldo(token: string, idUsuar
 export async function guardarVariablesEvaluacion(token: string, idEvaluacion: number, idEquipo: number, v: GuardarVariablesEvaluacion, capturadoEn: string, diferido?: EnvioDiferido): Promise<void> {
   if (entorno.usarMock) return mockEvaluacionEquipo.guardarVariables(idEvaluacion, idEquipo, v);
   await solicitar<unknown>(`${base(idEvaluacion, idEquipo)}/variables-ambientales`, { token, metodo: 'PUT', cuerpo: { ...v, capturadoEn }, diferido });
+}
+
+/** El técnico ajusta Cap. máx, d y e SOLO para esta evaluación (no cambia la ficha del equipo); el servidor avisa a Jefatura de Servicio Técnico. */
+export async function guardarEspecificacionesEvaluacion(token: string, idEvaluacion: number, idEquipo: number, g: GuardarEspecificacionesEvaluacion, capturadoEn: string, diferido?: EnvioDiferido): Promise<void> {
+  if (entorno.usarMock) return mockEvaluacionEquipo.guardarEspecificaciones(idEvaluacion, idEquipo, g);
+  await solicitar<unknown>(`${base(idEvaluacion, idEquipo)}/especificaciones`, { token, metodo: 'PUT', cuerpo: { ...g, capturadoEn }, diferido });
 }
 
 export async function guardarEnsayosEvaluacion(token: string, idEvaluacion: number, idEquipo: number, g: GuardarEnsayosEvaluacion, diferido?: EnvioDiferido): Promise<void> {

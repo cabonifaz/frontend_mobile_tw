@@ -6,6 +6,7 @@ import type {
   FotoEvaluacion,
   GuardarCabeceraEvaluacion,
   GuardarEnsayosEvaluacion,
+  GuardarEspecificacionesEvaluacion,
   GuardarVariablesEvaluacion,
   TrabajoEvaluacionEquipo,
 } from '@/api/evaluacionEquipo';
@@ -51,6 +52,26 @@ export interface TrabajoEvaluacionVista extends Omit<TrabajoEvaluacionEquipo, 'e
   cierreProvisional: boolean;
   /** Códigos de las fotos que esperan la señal. */
   fotosEnCola: string[];
+  /** El ajuste de Cap. máx, d y e se guardó sin señal y todavía no se envió (las tarjetas ya muestran los valores nuevos). */
+  especificacionesPorEnviar: boolean;
+}
+
+/** ¿Dos valores en kg son iguales (hasta 4 decimales, como el servidor)? */
+const mismoValor = (a: number | null | undefined, b: number | null | undefined): boolean => a != null && b != null && Math.abs(a - b) < 0.00005;
+
+/** Texto corto de lo que cambió entre los valores del equipo y los ajustados, p. ej. «Cap. máx 0.62 → 0.6 kg · e 0.01 → 0.005 kg». */
+export function resumenAjusteEspecificaciones(
+  original: { capacidadMax: number | null; d: number | null; e: number | null },
+  nuevo: { capacidadMax: number | null; d: number | null; e: number | null },
+): string {
+  const f = (n: number | null) => (n == null ? 'sin dato' : String(Number(n.toFixed(4))));
+  return [
+    mismoValor(original.capacidadMax, nuevo.capacidadMax) ? null : `Cap. máx ${f(original.capacidadMax)} → ${f(nuevo.capacidadMax)} kg`,
+    mismoValor(original.d, nuevo.d) ? null : `d ${f(original.d)} → ${f(nuevo.d)} kg`,
+    mismoValor(original.e, nuevo.e) ? null : `e ${f(original.e)} → ${f(nuevo.e)} kg`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export const pendienteDeTipo = (lista: readonly PendienteEvaluacionEquipo[], tipo: PendienteEvaluacionEquipo['tipo']): PendienteEvaluacionEquipo | null =>
@@ -130,6 +151,7 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
   const pv = pendienteDeTipo(pendientes, 'variables');
   const pe = pendienteDeTipo(pendientes, 'ensayos');
   const pc = pendienteDeTipo(pendientes, 'cabecera');
+  const ps = pendienteDeTipo(pendientes, 'especificaciones');
   const fotosEnCola = pendientes.filter((p) => p.tipo === 'foto' && p.codigoFoto).map((p) => p.codigoFoto as string);
   const cierreProvisional = pendientes.some((p) => p.tipo === 'cierre');
 
@@ -142,6 +164,24 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
     .sort((a, b) => b.capturadoEn.localeCompare(a.capturadoEn))[0];
   const tipoLocal = conTipo?.cuerpo as { tipoEquipo?: string | null; cantidadCeldas?: number | null } | undefined;
   const fotos = t.fotos ?? { evidencias: FOTOS_POR_DEFECTO, adicionales: 0 };
+
+  // Cap. máx, d y e: lo ajustado sin señal se ve ya en las tarjetas (con el valor original al lado) y reabre los ensayos que se hubieran guardado antes
+  const espec = ps ? (ps.cuerpo as GuardarEspecificacionesEvaluacion) : null;
+  const originales = t.equipo.especificacionesOriginales ?? { capacidadMax: t.equipo.capacidadMax, d: t.equipo.d, e: t.equipo.e };
+  const vuelveAlOriginal = !!espec && mismoValor(espec.capMax, originales.capacidadMax) && mismoValor(espec.d, originales.d) && mismoValor(espec.e, originales.e);
+  const equipo: TrabajoEvaluacionEquipo['equipo'] = !espec
+    ? t.equipo
+    : vuelveAlOriginal
+      ? { ...t.equipo, capacidadMax: originales.capacidadMax, d: originales.d, e: originales.e, especificacionesOriginales: null, ajuste: null }
+      : {
+          ...t.equipo,
+          capacidadMax: espec.capMax,
+          d: espec.d,
+          e: espec.e,
+          especificacionesOriginales: originales,
+          ajuste: { motivo: espec.motivo?.trim() || null, por: null, en: ps?.capturadoEn ?? null },
+        };
+  const ensayosReabiertos = !!ps && (!!t.ensayos || !!pe) && (!pe || ps.capturadoEn > pe.capturadoEn);
   const variablesListas = !!pv || t.etapas.find((e) => e.codigo === 'variables')?.estado === 'conforme';
 
   const etapas: EtapaVista[] = t.etapas.map((e): EtapaVista => {
@@ -149,6 +189,9 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
       case 'variables':
         return pv ? { ...e, estado: 'conforme', enTelefono: true, detalle: null } : { ...e, enTelefono: false };
       case 'ensayos': {
+        if (ensayosReabiertos && e.estado !== 'bloqueado') {
+          return { ...e, enTelefono: false, estado: 'pendiente', detalle: 'Cambiaste la capacidad, d o e: vuelve a guardar y finalizar los ensayos para recalcular el error y el EMP.' };
+        }
         if (ensayosGuardados) {
           return { ...e, enTelefono: true, estado: ensayosGuardados.finalizar ? 'conforme' : 'pendiente', detalle: ensayosGuardados.finalizar ? null : 'Ensayo guardado sin finalizar' };
         }
@@ -166,6 +209,7 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
 
   return {
     ...t,
+    equipo,
     variables,
     ensayos: ensayosGuardados
       ? {
@@ -174,8 +218,11 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
           formaPlato: ensayosGuardados.forma ?? t.ensayos?.formaPlato ?? null,
           critico: t.ensayos?.critico ?? false,
           motivoCritico: ensayosGuardados.motivoErrorCritico ?? t.ensayos?.motivoCritico ?? null,
+          porRecalcular: ensayosReabiertos,
         }
-      : t.ensayos,
+      : t.ensayos
+        ? { ...t.ensayos, porRecalcular: ensayosReabiertos || (t.ensayos.porRecalcular ?? false) }
+        : t.ensayos,
     cabecera,
     tipoEquipo: tipoLocal?.tipoEquipo ?? t.tipoEquipo ?? null,
     cantidadCeldas: tipoLocal ? (tipoLocal.cantidadCeldas ?? null) : (t.cantidadCeldas ?? null),
@@ -183,6 +230,7 @@ export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendi
     etapas,
     cierreProvisional,
     fotosEnCola,
+    especificacionesPorEnviar: !!espec,
   };
 }
 
