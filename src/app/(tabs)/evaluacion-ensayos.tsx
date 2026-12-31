@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { guardarEnsayosEvaluacionOEncolar, guardarEspecificacionesEvaluacionOEncolar } from '@/api/colaEvaluacionEquipo';
@@ -10,21 +10,31 @@ import { CampoEvaluacion } from '@/componentes/CampoEvaluacion';
 import { EditarEspecificacionesModal } from '@/componentes/EditarEspecificacionesModal';
 import { EspecificacionesEquipo } from '@/componentes/EspecificacionesEquipo';
 import { TipoEquipoEvaluacion } from '@/componentes/TipoEquipoEvaluacion';
-import { TituloSeccion } from '@/componentes/EtiquetaEstado';
 import { MarcoEvaluacionEquipo } from '@/componentes/MarcoEvaluacionEquipo';
+import { EstadoValidacion, EtiquetaGrupo, FilaTabla, LeyendaEnsayo, Plato, TablaEncabezado } from '@/componentes/PiezasEnsayo';
 import { useTrabajoEvaluacion } from '@/hooks/useTrabajoEvaluacion';
 import { colores, radios } from '@/tema/colores';
 import {
   FORMAS,
+  admiteDecimales,
   avisoIndicacion,
+  calcularGrupo,
+  calcularPesaje,
   cargaExcentricidadSugerida,
   cargasPesajeSugeridas,
   decimalesMaximos,
-  formatoError,
+  diferenciaMaxima,
+  erroresCriticos,
+  estadoGrupo,
+  estadoValidacionPesaje,
+  formatoDivision,
+  formatoMiles,
   indicacionInvalida,
   leerLectura,
   limpiarIndicacion,
+  motivoNoFinaliza,
   posicionesDe,
+  textoErrorCritico,
   textoPosiciones,
   type FormaPlato,
 } from '@/utilidades/ensayos';
@@ -34,7 +44,10 @@ import type { TipoFormato } from '@/utilidades/formatoEquipo';
 
 /**
  * M18 — Etapa «Ensayos y Calibración» de un equipo de la evaluación (pesaje y excentricidad). Bloqueada hasta guardar las variables ambientales.
- * El técnico solo digita la carga (L) y la indicación (I): el error E = I − L, el EMP, la conformidad y el error crítico los calcula el servidor al guardar; aquí se muestra E como ayuda.
+ * Mismo diseño que Ensayos y Calibración de una OS/OM (piezas compartidas en componentes/PiezasEnsayo.tsx): pestañas Pesaje / Excentricidad, celdas amarillas para lo que digita el técnico,
+ * tabla con E, EMP y conformidad en vivo y cargas de excentricidad desplegables con el esquema de posiciones.
+ * El técnico solo digita la carga (L) y la indicación (I): E y el EMP se calculan aquí solo para dar respuesta inmediata (con los d/e/clase vigentes de la evaluación); el servidor los vuelve a calcular al guardar
+ * y es quien decide la conformidad y el error crítico (el teléfono nunca envía E ni EMP).
  * «Guardar» deja el ensayo en borrador; «Guardar y finalizar ensayos» lo da por terminado (todas las indicaciones completas). Sin señal se guarda en el teléfono y se envía solo.
  */
 interface FilaPesajeEdit {
@@ -71,10 +84,12 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
   const [editForma, setForma] = useState<FormaPlato | null>(null);
   const [editado, setEditado] = useState<{ pesaje: FilaPesajeEdit[]; grupos: GrupoEdit[] } | null>(null);
   const [motivo, setMotivo] = useState<string | null>(null);
-  const [intento, setIntento] = useState(false);
   const [guardando, setGuardando] = useState<'borrador' | 'final' | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null);
   const [editarEspec, setEditarEspec] = useState(false);
+  const [tab, setTab] = useState<'pesaje' | 'excentricidad'>('pesaje');
+  const [abierto, setAbierto] = useState<number | null>(0);
+  const refs = useRef<Record<string, TextInputInstance | null>>({});
 
   // Tipo de equipo (el guardado, el sugerido por la clasificación o el que elija el técnico): define las posiciones de la excentricidad (una por celda de carga)
   const [editTipo, setEditTipo] = useState<TipoFormato | null>(null);
@@ -94,6 +109,14 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
   const enTelefono = pendienteDeTipo(w.pendientes, 'ensayos') !== null;
   const bloqueada = t?.etapas.find((e) => e.codigo === 'ensayos')?.estado === 'bloqueado';
   const editable = w.puedeRegistrar && !bloqueada;
+  const clase = t?.equipo.clase ?? null;
+  const e = t?.equipo.e ?? null;
+  const unidad = 'kg';
+  const sinClaseOE = !!t && (!clase || !e);
+  const pCalc = calcularPesaje(clase, e, pesaje);
+  const criticosLocales = erroresCriticos(clase, e, pesaje, grupos);
+  const hayCritico = critico || criticosLocales.length > 0;
+  const bloqueo = motivoNoFinaliza(clase, e, pesaje, grupos, forma, true, posicionesTipo, maxDec);
 
   const cambiarPesaje = (i: number, campo: keyof FilaPesajeEdit, valor: string) =>
     setEditado({ pesaje: pesaje.map((f, j) => (j === i ? { ...f, [campo]: campo === 'indicacion' ? limpiarIndicacion(valor, f.indicacion, maxDec) : valor } : f)), grupos });
@@ -122,7 +145,7 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
       if (pes.some((f) => f.indicacion === null)) return { error: 'Para finalizar los ensayos completa la indicación I de todas las cargas de pesaje.' };
       if (ecc.length === 0) return { error: 'Para finalizar los ensayos agrega una prueba de excentricidad.' };
       if (ecc.some((g) => g.lecturas.some((l) => l === null))) return { error: 'Para finalizar los ensayos completa todas las posiciones de la excentricidad.' };
-      if (critico && (motivoTexto.trim().length < 3 || motivoTexto.trim().length > 300)) return { error: 'Hay un error crítico: escribe el motivo (3 a 300 caracteres).' };
+      if (hayCritico && (motivoTexto.trim().length < 3 || motivoTexto.trim().length > 300)) return { error: 'Hay lecturas fuera del EMP (error crítico): escribe el motivo (3 a 300 caracteres).' };
     }
     return {
       cuerpo: {
@@ -151,7 +174,6 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
   }
 
   async function guardar(finalizar: boolean) {
-    setIntento(true);
     setMensaje(null);
     if (!w.sesion || !w.datosCola || !editable) return;
     const r = armar(finalizar);
@@ -171,13 +193,16 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
     }
   }
 
-  const resultadoServidor = (i: number, carga: string) => {
-    const s = t?.ensayos?.pesaje[i];
-    return s && !editado && leerLectura(carga) === s.carga ? s : null;
-  };
-
   return (
-    <MarcoEvaluacionEquipo titulo="Ensayos y Calibración" subtitulo={t ? `${tituloEquipoEvaluacion(t.equipo)} · ${t.evaluacion.numeroEvaluacion}` : null}>
+    <MarcoEvaluacionEquipo titulo="Ensayos y Calibración" subtitulo={t ? `${tituloEquipoEvaluacion(t.equipo)} · ${t.evaluacion.numeroEvaluacion}` : null}
+      flotante={
+        t && editable ? (
+          <Pressable onPress={() => void guardar(false)} disabled={guardando !== null} style={estilos.fab} accessibilityRole="button" accessibilityLabel="Guardar ensayos" testID="guardar-borrador-evaluacion">
+            {guardando === 'borrador' ? <ActivityIndicator color={colores.primario} /> : <Ionicons name="save-outline" size={26} color={colores.primario} />}
+          </Pressable>
+        ) : undefined
+      }
+    >
       {w.cargando ? (
         <ActivityIndicator color={colores.primario} style={{ marginTop: 40 }} />
       ) : w.error || !t ? (
@@ -187,7 +212,7 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
           <View style={estilos.info}>
             <Ionicons name="information-circle-outline" size={20} color={colores.primario} />
             <Text style={estilos.infoTexto}>
-              Digita la carga L y la indicación I. El error E, el EMP y la conformidad los calcula el servidor al guardar.
+              Digita la carga L y la indicación I. El error E y el EMP se calculan solos; el servidor los confirma al guardar.
             </Text>
           </View>
           <TipoEquipoEvaluacion
@@ -247,124 +272,257 @@ function EnsayosDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; id
             </View>
           )}
 
-          <TituloSeccion texto="PESAJE (CARGA L · INDICACIÓN I)" />
-          <View style={estilos.tarjeta}>
-            {pesaje.map((f, i) => {
-              const carga = leerLectura(f.carga);
-              const ind = leerLectura(f.indicacion);
-              const srv = resultadoServidor(i, f.carga);
-              return (
-                <View key={i} style={[estilos.fila, i > 0 && estilos.separador]}>
-                  <Celda rotulo="L" valor={f.carga} onCambio={(v) => cambiarPesaje(i, 'carga', v)} editable={editable} testID={`pesaje-carga-${i}`} />
-                  <Celda rotulo="I" valor={f.indicacion} onCambio={(v) => cambiarPesaje(i, 'indicacion', v)} editable={editable} error={intento && indicacionInvalida(f.indicacion, maxDec)} testID={`pesaje-ind-${i}`} />
-                  <View style={estilos.resultado}>
-                    <Text style={estilos.resultadoK}>E</Text>
-                    <Text style={estilos.resultadoV}>{carga !== null && ind !== null ? formatoError(Math.round((ind - carga) * 10_000) / 10_000) : '—'}</Text>
-                    {!!srv?.resultado && <Text style={[estilos.badge, { color: srv.resultado === 'conforme' ? colores.verdeEtiquetaTexto : colores.error }]}>{srv.resultado === 'conforme' ? 'OK' : 'FUERA'}</Text>}
-                  </View>
-                  {editable && pesaje.length > 1 && (
-                    <Pressable onPress={() => setEditado({ pesaje: pesaje.filter((_, j) => j !== i), grupos })} hitSlop={10} accessibilityLabel="Quitar carga">
-                      <Ionicons name="trash-outline" size={20} color={colores.textoTenue} />
-                    </Pressable>
-                  )}
-                </View>
-              );
-            })}
-          </View>
-          {editable && (
-            <Pressable onPress={() => setEditado({ pesaje: [...pesaje, { carga: '', indicacion: '' }], grupos })} style={estilos.agregar} accessibilityRole="button" testID="agregar-carga">
-              <Ionicons name="add-circle-outline" size={20} color={colores.primario} />
-              <Text style={estilos.agregarTexto}>Agregar carga</Text>
-            </Pressable>
+          {sinClaseOE && (
+            <View style={{ marginTop: 12 }} testID="aviso-sin-clase">
+              <Aviso
+                tipo="error"
+                mensaje={`El equipo no tiene ${!clase ? 'clase de exactitud' : ''}${!clase && !e ? ' ni ' : ''}${!e ? 'división e' : ''} registrada${!clase && !e ? 's' : ''}: ${!e ? 'toca «e» para ajustarla. ' : ''}${!clase ? 'La clase se completa en la ficha del equipo. ' : ''}Sin eso no se puede evaluar el ensayo.`}
+              />
+            </View>
           )}
-          {maxDec !== null && <Text style={estilos.ayuda}>{avisoIndicacion(maxDec)}</Text>}
 
-          <TituloSeccion texto="EXCENTRICIDAD" />
-          <Text style={estilos.ayuda}>{posicionesTipo === null ? `Forma del plato: ${textoPosiciones(forma)}.` : textoPosiciones(forma, posicionesTipo)}.</Text>
-          {posicionesTipo === null && <View style={estilos.chips}>
-            {FORMAS.map((f) => (
-              <Pressable key={f.valor} onPress={() => editable && setForma(f.valor)} style={[estilos.chip, forma === f.valor && estilos.chipActivo]} accessibilityRole="button" accessibilityState={{ selected: forma === f.valor }}>
-                <Text style={[estilos.chipTexto, forma === f.valor && { color: colores.blanco }]}>{f.texto}</Text>
-              </Pressable>
-            ))}
-          </View>}
-          {grupos.map((g, i) => (
-            <View key={i} style={[estilos.tarjeta, { marginTop: 10 }]}>
-              <View style={estilos.fila}>
-                <Celda rotulo="Carga" valor={g.carga} onCambio={(v) => cambiarGrupo(i, { carga: v })} editable={editable} ancha testID={`ecc-carga-${i}`} />
-                {editable && grupos.length > 1 && (
-                  <Pressable onPress={() => setEditado({ pesaje, grupos: grupos.filter((_, j) => j !== i) })} hitSlop={10} accessibilityLabel="Quitar prueba">
-                    <Ionicons name="trash-outline" size={20} color={colores.textoTenue} />
+          {/* Con una posición por celda (según el tipo de equipo) la forma del plato no interviene */}
+          {posicionesTipo === null && <Text style={estilos.etiquetaSeccion}>FORMA DE PLATO</Text>}
+          {posicionesTipo === null && (
+            <View style={estilos.formas}>
+              {FORMAS.map((f) => (
+                <Pressable
+                  key={f.valor}
+                  onPress={() => editable && setForma(f.valor)}
+                  disabled={!editable}
+                  style={[estilos.forma, forma === f.valor && estilos.formaActiva]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: forma === f.valor }}
+                  testID={`forma-${f.valor}`}
+                >
+                  <Text style={[estilos.formaTexto, forma === f.valor && { color: colores.primario }]}>{f.texto}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          <View style={estilos.tabs}>
+            <Pressable onPress={() => setTab('pesaje')} style={[estilos.tab, tab === 'pesaje' && estilos.tabActiva]} accessibilityRole="tab" testID="tab-pesaje">
+              <Text style={[estilos.tabTexto, tab === 'pesaje' && estilos.tabTextoActivo]}>Pesaje</Text>
+              {pCalc.length > 0 && pCalc.every((f) => f.completa) && <Ionicons name="checkmark-circle" size={18} color={colores.verde} />}
+            </Pressable>
+            <Pressable onPress={() => setTab('excentricidad')} style={[estilos.tab, tab === 'excentricidad' && estilos.tabActiva]} accessibilityRole="tab" testID="tab-excentricidad">
+              <Text style={[estilos.tabTexto, tab === 'excentricidad' && estilos.tabTextoActivo]}>Excentricidad</Text>
+            </Pressable>
+          </View>
+
+          <LeyendaEnsayo />
+
+          {tab === 'pesaje' ? (
+            <>
+              <TablaEncabezado columnas={[`Carga L (${unidad})`, 'Indicación I', 'Error E', 'EMP']} />
+              {pesaje.map((f, i) => (
+                <FilaTabla
+                  key={i}
+                  carga={{ valor: f.carga, onCambio: (v) => cambiarPesaje(i, 'carga', v), clave: `p-${i}-l` }}
+                  indicacion={{ valor: f.indicacion, entero: !admiteDecimales(maxDec), onCambio: (v) => cambiarPesaje(i, 'indicacion', v), clave: `p-${i}-i` }}
+                  calc={pCalc[i]}
+                  editable={editable}
+                  refs={refs}
+                />
+              ))}
+              <View style={estilos.acciones}>
+                {editable && pesaje.length < 12 && (
+                  <Pressable onPress={() => setEditado({ pesaje: [...pesaje, { carga: '', indicacion: '' }], grupos })} style={estilos.enlace} accessibilityRole="button" testID="agregar-carga">
+                    <Ionicons name="add-circle-outline" size={20} color={colores.primario} />
+                    <Text style={estilos.enlaceTexto}>Agregar carga</Text>
+                  </Pressable>
+                )}
+                {editable && pesaje.length > 1 && (
+                  <Pressable onPress={() => setEditado({ pesaje: pesaje.slice(0, -1), grupos })} style={estilos.enlace} accessibilityRole="button" testID="quitar-carga">
+                    <Ionicons name="trash-outline" size={18} color={colores.rojo} />
+                    <Text style={[estilos.enlaceTexto, { color: colores.rojo }]}>Quitar última</Text>
                   </Pressable>
                 )}
               </View>
-              <View style={estilos.posiciones}>
-                {g.lecturas.map((l, k) => (
-                  <Celda key={k} rotulo={`P${k + 1}`} valor={l} onCambio={(v) => cambiarLectura(i, k, v)} editable={editable} error={intento && indicacionInvalida(l, maxDec)} testID={`ecc-${i}-p${k + 1}`} />
-                ))}
+              <Text style={estilos.formula}>
+                E = I − L · EMP según clase {clase ?? '—'} y e = {formatoDivision(e, unidad)}.
+              </Text>
+              {maxDec !== null && <Text style={estilos.formula}>{avisoIndicacion(maxDec)}</Text>}
+              <EstadoValidacion {...estadoValidacionPesaje(clase, e, pesaje)} />
+              <View style={{ marginTop: 14 }}>
+                <Boton titulo="Continuar con excentricidad  →" variante="secundario" onPress={() => setTab('excentricidad')} />
               </View>
-            </View>
-          ))}
-          {editable && grupos.length < 3 && (
-            <Pressable onPress={() => setEditado({ pesaje, grupos: [...grupos, { carga: texto(cargaExcentricidadSugerida(t.equipo.capacidadMax, grupos.length + 1)), lecturas: Array.from({ length: posiciones }, () => '') }] })} style={estilos.agregar} accessibilityRole="button" testID="agregar-excentricidad">
-              <Ionicons name="add-circle-outline" size={20} color={colores.primario} />
-              <Text style={estilos.agregarTexto}>Agregar prueba de excentricidad</Text>
-            </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={estilos.sugerida}>
+                {grupos.length === 1 && !grupos[0].lecturas.some(Boolean) ? 'Sugerida: 1/3 de la capacidad máxima' : `${grupos.length} ${grupos.length === 1 ? 'carga' : 'cargas'} · toca una carga para desplegarla`}
+              </Text>
+              {grupos.map((g, gi) => {
+                const filas = calcularGrupo(clase, e, g);
+                const estado = estadoGrupo(filas);
+                const abiertaG = abierto === gi;
+                const dif = diferenciaMaxima(g);
+                return (
+                  <View key={gi} style={[estilos.grupo, abiertaG && estilos.grupoAbierto]} testID={`grupo-${gi + 1}`}>
+                    <Pressable onPress={() => setAbierto(abiertaG ? null : gi)} style={estilos.grupoCabecera} accessibilityRole="button" accessibilityState={{ expanded: abiertaG }}>
+                      <View style={[estilos.numeroGrupo, { backgroundColor: estado === 'conforme' ? colores.verde : estado === 'error' ? colores.rojo : colores.primario }]}>
+                        <Text style={estilos.numeroGrupoTexto}>{gi + 1}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={estilos.grupoTitulo}>
+                          Carga {gi + 1} · {formatoMiles(leerLectura(g.carga))} {unidad}
+                        </Text>
+                        <Text style={estilos.grupoSub}>
+                          {estado === 'conforme' ? `${g.lecturas.length} posiciones · diferencia máx. ${formatoMiles(dif)} ${unidad}` : estado === 'error' ? 'Lectura fuera del EMP' : 'Registrando lecturas'}
+                        </Text>
+                      </View>
+                      <EtiquetaGrupo estado={estado} />
+                      <Ionicons name={abiertaG ? 'chevron-up' : 'chevron-down'} size={22} color={colores.textoSecundario} />
+                    </Pressable>
+                    {abiertaG && (
+                      <View>
+                        <View style={estilos.separadorLinea} />
+                        <View style={estilos.cargaPrueba}>
+                          <Text style={estilos.cargaPruebaK}>Carga de prueba</Text>
+                          <TextInput
+                            ref={(r) => {
+                              refs.current[`e-${gi}-l`] = r;
+                            }}
+                            value={g.carga}
+                            // Una carga de prueba nueva invalida las indicaciones de la anterior (las lecturas ya no corresponden a esa carga)
+                            onChangeText={(v) => cambiarGrupo(gi, { carga: v, lecturas: v === g.carga ? g.lecturas : g.lecturas.map(() => '') })}
+                            editable={editable}
+                            keyboardType="decimal-pad"
+                            style={estilos.cargaPruebaEntrada}
+                            testID={`ecc-carga-${gi}`}
+                          />
+                          <Text style={estilos.cargaPruebaK}>{unidad}</Text>
+                        </View>
+                        <Plato forma={forma} porCelda={posicionesTipo} />
+                        <Text style={estilos.platoTexto}>{textoPosiciones(forma, posicionesTipo)}</Text>
+                        <TablaEncabezado columnas={['Pos.', 'Indicación I', 'Error E', 'EMP']} posicion />
+                        {g.lecturas.map((l, pi) => (
+                          <FilaTabla
+                            key={pi}
+                            posicion={pi + 1}
+                            indicacion={{ valor: l, entero: !admiteDecimales(maxDec), onCambio: (v) => cambiarLectura(gi, pi, v), clave: `e-${gi}-${pi + 1}` }}
+                            calc={filas[pi]}
+                            editable={editable}
+                            refs={refs}
+                          />
+                        ))}
+                        {editable && grupos.length > 1 && (
+                          <Pressable
+                            onPress={() => {
+                              setEditado({ pesaje, grupos: grupos.filter((_, j) => j !== gi) });
+                              setAbierto(null);
+                            }}
+                            style={[estilos.enlace, { alignSelf: 'center', marginTop: 10 }]}
+                            accessibilityRole="button"
+                            testID={`quitar-carga-${gi + 1}`}
+                          >
+                            <Ionicons name="trash-outline" size={18} color={colores.rojo} />
+                            <Text style={[estilos.enlaceTexto, { color: colores.rojo }]}>Quitar esta carga</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+              {editable && grupos.length < 10 && (
+                <Pressable
+                  onPress={() => {
+                    setEditado({ pesaje, grupos: [...grupos, { carga: texto(cargaExcentricidadSugerida(t.equipo.capacidadMax, grupos.length + 1)), lecturas: Array.from({ length: posiciones }, () => '') }] });
+                    setAbierto(grupos.length);
+                  }}
+                  style={estilos.agregarGrupo}
+                  accessibilityRole="button"
+                  testID="agregar-excentricidad"
+                >
+                  <Ionicons name="add-circle-outline" size={22} color={colores.primario} />
+                  <Text style={estilos.agregarGrupoTexto}>Agregar otra carga</Text>
+                </Pressable>
+              )}
+            </>
           )}
 
-          {critico && <CampoEvaluacion etiqueta="Motivo del error crítico" valor={motivoTexto} onCambio={(v) => setMotivo(v.slice(0, 300))} largo contador={300} editable={editable} testID="ensayos-motivo" />}
+          {hayCritico && (
+            <View style={estilos.critico} testID="error-critico-evaluacion">
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="alert-circle-outline" size={20} color={colores.rojoEtiquetaTexto} />
+                <Text style={estilos.criticoTitulo}>ERROR CRÍTICO</Text>
+              </View>
+              <Text style={estilos.criticoTexto}>
+                {criticosLocales[0] ? textoErrorCritico(criticosLocales[0], unidad) : 'El servidor detectó lecturas fuera del EMP en los ensayos.'}
+              </Text>
+              <Text style={estilos.criticoAyuda}>Corrige la lectura, o para finalizar escribe el motivo: queda registrado en el Informe de Evaluación.</Text>
+              <CampoEvaluacion etiqueta="Motivo del error crítico" valor={motivoTexto} onCambio={(v) => setMotivo(v.slice(0, 300))} largo contador={300} editable={editable} testID="ensayos-motivo" />
+            </View>
+          )}
 
           {!!mensaje && (
             <View style={{ marginTop: 12 }} testID="mensaje-ensayos-evaluacion">
               <Aviso tipo={mensaje.tipo} mensaje={mensaje.texto} />
             </View>
           )}
-          <View style={{ marginTop: 18, gap: 12 }}>
-            <Boton titulo="Guardar" variante="secundario" onPress={() => void guardar(false)} cargando={guardando === 'borrador'} deshabilitado={!editable || guardando !== null} />
-            <Boton titulo="Guardar y finalizar ensayos" onPress={() => void guardar(true)} cargando={guardando === 'final'} deshabilitado={!editable || guardando !== null} />
-          </View>
+          <Pressable
+            onPress={() => void guardar(true)}
+            disabled={bloqueo !== null || guardando !== null || !editable}
+            style={[estilos.finalizar, bloqueo === null && editable ? estilos.finalizarActivo : estilos.finalizarBloqueado]}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: bloqueo !== null || !editable }}
+            testID="finalizar-ensayos-evaluacion"
+          >
+            {guardando === 'final' ? <ActivityIndicator color={colores.blanco} /> : <Ionicons name={bloqueo === null ? 'checkmark-done' : 'lock-closed-outline'} size={22} color={colores.blanco} />}
+            <Text style={estilos.finalizarTexto}>Guardar y finalizar ensayos</Text>
+          </Pressable>
+          {bloqueo !== null && <Text style={estilos.ayudaCentro}>{bloqueo}</Text>}
+          <View style={{ height: 80 }} />
         </>
       )}
     </MarcoEvaluacionEquipo>
   );
 }
 
-function Celda(props: { rotulo: string; valor: string; onCambio: (t: string) => void; editable: boolean; error?: boolean; ancha?: boolean; testID: string }) {
-  return (
-    <View style={[estilos.celda, props.ancha && { flex: 1 }]}>
-      <Text style={estilos.celdaK}>{props.rotulo}</Text>
-      <TextInput
-        value={props.valor}
-        onChangeText={props.onCambio}
-        editable={props.editable}
-        keyboardType="decimal-pad"
-        style={[estilos.celdaInput, !!props.error && { borderColor: colores.error }, !props.editable && { backgroundColor: '#F1F4F8' }]}
-        autoCorrect={false}
-        testID={props.testID}
-      />
-    </View>
-  );
-}
-
 const estilos = StyleSheet.create({
   info: { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: colores.primarioSuave, borderRadius: radios.tarjeta, padding: 14 },
   infoTexto: { flex: 1, color: colores.titulo, fontSize: 14 },
-  tarjeta: { backgroundColor: colores.tarjeta, borderRadius: radios.tarjeta, borderWidth: 1, borderColor: colores.bordeSuave, padding: 12 },
-  fila: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingVertical: 6 },
-  separador: { borderTopWidth: 1, borderTopColor: '#EEF2F7' },
-  celda: { width: 96 },
-  celdaK: { fontSize: 12, fontWeight: '700', color: colores.textoSecundario, marginBottom: 4 },
-  celdaInput: { borderWidth: 1, borderColor: colores.borde, borderRadius: radios.campo, backgroundColor: colores.blanco, paddingHorizontal: 10, paddingVertical: 8, fontSize: 16, color: colores.texto },
-  resultado: { flex: 1, minWidth: 48, paddingBottom: 8 },
-  resultadoK: { fontSize: 12, fontWeight: '700', color: colores.textoSecundario },
-  resultadoV: { fontSize: 15, fontWeight: '800', color: colores.titulo },
-  badge: { fontSize: 11, fontWeight: '800' },
-  agregar: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, alignSelf: 'flex-start' },
-  agregarTexto: { color: colores.primario, fontWeight: '700', fontSize: 14.5 },
   ayuda: { color: colores.textoSecundario, fontSize: 13, marginTop: 8 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  chip: { borderWidth: 1, borderColor: colores.borde, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: colores.blanco },
-  chipActivo: { backgroundColor: colores.primario, borderColor: colores.primario },
-  chipTexto: { fontSize: 14, fontWeight: '700', color: colores.titulo },
-  posiciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
+  ayudaCentro: { textAlign: 'center', color: colores.textoSecundario, fontSize: 15, marginTop: 8 },
+  etiquetaSeccion: { marginTop: 18, fontSize: 12.5, fontWeight: '700', letterSpacing: 1.2, color: colores.textoSecundario },
+  formas: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  forma: { flex: 1, minHeight: 48, borderRadius: radios.boton, borderWidth: 1, borderColor: colores.borde, backgroundColor: colores.blanco, alignItems: 'center', justifyContent: 'center' },
+  formaActiva: { borderColor: colores.primario, borderWidth: 2, backgroundColor: colores.primarioSuave },
+  formaTexto: { fontSize: 15.5, fontWeight: '600', color: colores.texto },
+  tabs: { flexDirection: 'row', gap: 22, marginTop: 20, borderBottomWidth: 1, borderBottomColor: colores.bordeSuave },
+  tab: { paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabActiva: { borderBottomColor: colores.primario },
+  tabTexto: { fontSize: 18, color: colores.textoSecundario },
+  tabTextoActivo: { color: colores.primario, fontWeight: '700' },
+  acciones: { flexDirection: 'row', justifyContent: 'center', gap: 22, marginTop: 12 },
+  enlace: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 },
+  enlaceTexto: { color: colores.primario, fontWeight: '600', fontSize: 16 },
+  formula: { textAlign: 'center', color: colores.textoSecundario, fontSize: 14, marginTop: 6 },
+  sugerida: { color: colores.textoSecundario, fontSize: 15, marginTop: 12 },
+  grupo: { marginTop: 12, backgroundColor: colores.blanco, borderWidth: 1, borderColor: colores.bordeSuave, borderRadius: radios.tarjeta, padding: 14 },
+  grupoAbierto: { borderColor: colores.primario, borderWidth: 1.5 },
+  grupoCabecera: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  numeroGrupo: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  numeroGrupoTexto: { color: colores.blanco, fontWeight: '800', fontSize: 17 },
+  grupoTitulo: { fontSize: 17.5, fontWeight: '700', color: colores.titulo },
+  grupoSub: { fontSize: 14, color: colores.textoSecundario, marginTop: 2 },
+  separadorLinea: { height: 1, backgroundColor: colores.bordeSuave, marginVertical: 12 },
+  cargaPrueba: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  cargaPruebaK: { fontSize: 17, color: colores.titulo },
+  cargaPruebaEntrada: { minWidth: 110, textAlign: 'center', fontSize: 17.5, fontWeight: '700', color: colores.titulo, backgroundColor: '#FEFBEA', borderWidth: 1, borderColor: colores.bordeSuave, paddingHorizontal: 8, paddingVertical: 8 },
+  platoTexto: { textAlign: 'center', color: colores.textoSecundario, fontSize: 14, marginTop: 6, marginBottom: 2 },
+  agregarGrupo: { marginTop: 12, minHeight: 52, borderRadius: radios.boton, borderWidth: 1.5, borderColor: colores.primario, backgroundColor: colores.blanco, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  agregarGrupoTexto: { color: colores.primario, fontWeight: '700', fontSize: 17 },
+  critico: { marginTop: 16, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FCA5A5', borderRadius: radios.tarjeta, padding: 14, gap: 10 },
+  criticoTitulo: { color: colores.rojoEtiquetaTexto, fontWeight: '800', fontSize: 16 },
+  criticoTexto: { color: colores.titulo, fontSize: 16, lineHeight: 23 },
+  criticoAyuda: { color: colores.rojoEtiquetaTexto, fontSize: 14, lineHeight: 20 },
+  finalizar: { marginTop: 16, minHeight: 56, borderRadius: radios.boton, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  finalizarActivo: { backgroundColor: colores.primario },
+  finalizarBloqueado: { backgroundColor: '#CBD3DF' },
+  finalizarTexto: { color: colores.blanco, fontSize: 18, fontWeight: '700' },
+  fab: { position: 'absolute', right: 20, bottom: 18, width: 64, height: 64, borderRadius: 20, backgroundColor: colores.blanco, alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
 });

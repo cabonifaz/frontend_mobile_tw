@@ -16,11 +16,13 @@ interface Props {
   subtitulo?: string | null;
   onRecargar?: () => void | Promise<void>;
   recargando?: boolean;
+  /** Se dibuja encima del contenido y no se desplaza con él (p. ej. el botón flotante de guardar). */
+  flotante?: ReactNode;
   children: ReactNode;
 }
 
 /** Marco común de las pantallas del trabajo de un equipo de una evaluación (M18): encabezado de la app, flecha de volver y título. */
-export function MarcoEvaluacionEquipo({ titulo, subtitulo, onRecargar, recargando = false, children }: Props) {
+export function MarcoEvaluacionEquipo({ titulo, subtitulo, onRecargar, recargando = false, flotante, children }: Props) {
   const { sesion } = useSesion();
   const usuario = sesion?.usuario;
   const d = useDiseno();
@@ -47,6 +49,7 @@ export function MarcoEvaluacionEquipo({ titulo, subtitulo, onRecargar, recargand
         {!!subtitulo && <Text style={estilos.subtitulo}>{subtitulo}</Text>}
         {children}
       </ScrollView>
+      {flotante}
     </SafeAreaView>
   );
 }
