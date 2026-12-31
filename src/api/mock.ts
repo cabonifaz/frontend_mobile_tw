@@ -498,7 +498,7 @@ function etapasDemo(s: EstadoEquipoEval): EtapaEvaluacion[] {
     s.variables
       ? { codigo: 'ensayos', nombre: 'Ensayos y Calibración', estado: s.ensayos?.finalizar ? 'conforme' : 'pendiente', detalle: null }
       : { codigo: 'ensayos', nombre: 'Ensayos y Calibración', estado: 'bloqueado', detalle: 'Guarda primero las variables ambientales.' },
-    { codigo: 'cabecera', nombre: 'Cabecera del informe', estado: s.cabecera?.detalleResultado && s.cabecera.resumenResultado ? 'conforme' : 'pendiente', detalle: null },
+    { codigo: 'cabecera', nombre: 'Cabecera del informe', estado: s.cabecera?.condiciones.fechaEvaluacion && s.cabecera.condiciones.fuente !== null && s.cabecera.condiciones.enciende !== null && s.cabecera.condiciones.pesa !== null ? 'conforme' : 'pendiente', detalle: null },
   ];
 }
 

@@ -19,7 +19,6 @@ import { TIPOS_FORMATO, posicionesPorTipo, tipoFormatoDe, type TipoFormato } fro
  * para que las pantallas lo muestren como si ya estuviera en el servidor (que vuelve a calcular y decidir todo al recibirlo).
  */
 
-export const MIN_TEXTO_RESULTADO = 10;
 
 const num5 = (n: number) => String(parseFloat(Math.abs(n).toFixed(5)));
 const conSigno = (n: number) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${num5(n)}`;
@@ -149,15 +148,13 @@ export function cabeceraVacia(hoy: string = fechaLimaHoy()): CabeceraEvaluacion 
   };
 }
 
-/** Lo que falta para que la cabecera cuente como conforme (la misma regla que aplica el servidor al finalizar el equipo, de forma aproximada). Vacío = completa. */
+/** Lo que falta para que la cabecera cuente como conforme (la misma regla del servidor): fecha de evaluación y condiciones iniciales. Detalle, resumen y recomendaciones son opcionales y sin mínimo. Vacío = completa. */
 export function pendientesCabecera(c: GuardarCabeceraEvaluacion | null | undefined): string[] {
   if (!c) return ['la cabecera del informe'];
   const faltan: string[] = [];
   const k = c.condiciones;
   if (!k.fechaEvaluacion) faltan.push('la fecha de evaluación');
   if (k.fuente === null || k.enciende === null || k.pesa === null) faltan.push('las condiciones iniciales (fuente, enciende, pesa)');
-  if ((c.detalleResultado ?? '').trim().length < MIN_TEXTO_RESULTADO) faltan.push('el detalle del resultado');
-  if ((c.resumenResultado ?? '').trim().length < MIN_TEXTO_RESULTADO) faltan.push('el resumen del resultado');
   return faltan;
 }
 

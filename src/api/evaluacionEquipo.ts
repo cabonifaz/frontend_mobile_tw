@@ -356,6 +356,25 @@ export function rutaPdfEvaluacionLocal(idEvaluacion: number, idEquipo: number): 
   }
 }
 
+/** Pregunta al servidor por qué falló la descarga para decirlo con claridad (sin señal, informe no generado, error del servidor…). */
+async function motivoFalloPdf(token: string, idEvaluacion: number, idEquipo: number): Promise<string> {
+  try {
+    const r = await fetch(`${entorno.apiUrl}${base(idEvaluacion, idEquipo)}/informe-pdf`, { headers: { Authorization: `Bearer ${token}` } });
+    if (r.ok) return 'No se pudo guardar el informe en el teléfono. Inténtalo de nuevo.';
+    let detalle = '';
+    try {
+      const j = (await r.json()) as { mensaje?: string };
+      detalle = j.mensaje?.trim() ?? '';
+    } catch {
+      // la respuesta no era JSON
+    }
+    if (r.status === 404 && !detalle) return 'El servidor aún no tiene el informe en PDF (error 404): falta actualizar el servidor.';
+    return `El servidor respondió ${r.status}${detalle ? `: ${detalle}` : '.'}`;
+  } catch {
+    return `Sin conexión con el servidor. Verifica tu señal e inténtalo de nuevo.`;
+  }
+}
+
 /** Descarga el PDF del informe (el equipo debe tener el informe generado) y lo deja guardado en el teléfono. Devuelve su ruta. */
 export async function descargarPdfEvaluacion(token: string, idEvaluacion: number, idEquipo: number): Promise<string> {
   if (entorno.usarMock) return mockEvaluacionEquipo.informePdf();
@@ -365,7 +384,7 @@ export async function descargarPdfEvaluacion(token: string, idEvaluacion: number
   try {
     await a.f.File.downloadFileAsync(`${entorno.apiUrl}${base(idEvaluacion, idEquipo)}/informe-pdf`, a.archivo, { headers: { Authorization: `Bearer ${token}` }, idempotent: true });
   } catch {
-    throw new Error('No se pudo descargar el informe en PDF. Verifica tu conexión e inténtalo de nuevo.');
+    throw new Error(await motivoFalloPdf(token, idEvaluacion, idEquipo));
   }
   if (!a.archivo.exists || a.archivo.size === 0) {
     try {
@@ -384,8 +403,8 @@ export async function obtenerPdfEvaluacion(token: string, idEvaluacion: number, 
   if (local) return local;
   try {
     return await descargarPdfEvaluacion(token, idEvaluacion, idEquipo);
-  } catch {
-    throw new Error('No se pudo abrir el informe: no hay copia en el teléfono y no se pudo descargar. Con señal se descarga y queda guardado para verlo sin conexión.');
+  } catch (e) {
+    throw new Error(e instanceof Error && e.message ? e.message : 'No se pudo abrir el informe: no hay copia en el teléfono y no se pudo descargar.');
   }
 }
 

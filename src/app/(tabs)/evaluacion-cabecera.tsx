@@ -23,7 +23,6 @@ import {
   ESTADOS_COMPONENTE,
   MAX_CELDAS,
   MAX_TEXTO_LARGO,
-  MIN_TEXTO_RESULTADO,
   cabeceraVacia,
   cantidadCeldasEfectiva,
   celdasDelTipo,
@@ -220,23 +219,21 @@ function CabeceraDelEquipo({ idEvaluacion, idEquipo }: { idEvaluacion: number; i
             testID="cabecera-tiempo"
           />
           <CampoEvaluacion
-            etiqueta="Detalle del resultado de la evaluación realizada *"
+            etiqueta="Detalle del resultado de la evaluación realizada"
             valor={c.detalleResultado ?? ''}
             onCambio={(v) => cambiar({ detalleResultado: v.slice(0, MAX_TEXTO_LARGO) })}
             largo
             contador={MAX_TEXTO_LARGO}
             editable={editable}
-            error={intento && (c.detalleResultado ?? '').trim().length < MIN_TEXTO_RESULTADO ? `Escribe al menos ${MIN_TEXTO_RESULTADO} caracteres.` : null}
             testID="cabecera-detalle"
           />
           <CampoEvaluacion
-            etiqueta="Resumen del resultado (visible en el presupuesto) *"
+            etiqueta="Resumen del resultado (visible en el presupuesto)"
             valor={c.resumenResultado ?? ''}
             onCambio={(v) => cambiar({ resumenResultado: v.slice(0, MAX_TEXTO_LARGO) })}
             largo
             contador={MAX_TEXTO_LARGO}
             editable={editable}
-            error={intento && (c.resumenResultado ?? '').trim().length < MIN_TEXTO_RESULTADO ? `Escribe al menos ${MIN_TEXTO_RESULTADO} caracteres.` : null}
             testID="cabecera-resumen"
           />
           <CampoEvaluacion etiqueta="Recomendaciones para la próxima intervención" valor={c.recomendaciones ?? ''} onCambio={(v) => cambiar({ recomendaciones: v.slice(0, MAX_TEXTO_LARGO) })} largo contador={MAX_TEXTO_LARGO} editable={editable} testID="cabecera-recomendaciones" />
