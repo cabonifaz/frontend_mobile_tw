@@ -18,7 +18,7 @@ import { posicionReciente } from '@/utilidades/posicionActual';
  * genera en la app. Las marcadas con (*) son obligatorias; además se pueden tomar fotos adicionales. Sin señal la foto se guarda en el teléfono («EN COLA») y se sube sola;
  * una foto en cola cuenta para la etapa en el teléfono, y el servidor la valida al recibirla.
  */
-export default function PantallaEvaluacionFotos() {
+function PantallaEvaluacionFotosContenido() {
   const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
   return <FotosDelEquipo key={`${params.id ?? ''}|${params.equipo ?? ''}`} idEvaluacion={Number(params.id)} idEquipo={Number(params.equipo)} />;
 }
@@ -153,3 +153,12 @@ const estilos = StyleSheet.create({
   boton: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colores.primario, borderRadius: radios.campo, paddingHorizontal: 14, paddingVertical: 10 },
   botonTexto: { color: colores.blanco, fontWeight: '700', fontSize: 14 },
 });
+
+/**
+ * Las pantallas de (tabs) quedan montadas: al abrir otro equipo de la misma evaluación el componente se reutiliza con otros parámetros. La `key` por evaluación y
+ * equipo lo remonta y descarta lo que el técnico tenía a medio editar del equipo anterior (cada equipo se evalúa por separado).
+ */
+export default function PantallaEvaluacionFotos() {
+  const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
+  return <PantallaEvaluacionFotosContenido key={`${params.id ?? ''}|${params.equipo ?? ''}`} />;
+}

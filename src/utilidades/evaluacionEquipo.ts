@@ -164,7 +164,9 @@ export function fotosObligatoriasCubiertas(fotos: readonly FotoEvaluacion[], fot
 }
 
 /** El trabajo del equipo con lo guardado en el teléfono superpuesto: etapas «en el teléfono», variables, ensayos y cabecera a la vista y Ensayos sin bloqueo. */
-export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, pendientes: readonly PendienteEvaluacionEquipo[]): TrabajoEvaluacionVista {
+export function trabajoEvaluacionConPendientes(t: TrabajoEvaluacionEquipo, todos: readonly PendienteEvaluacionEquipo[]): TrabajoEvaluacionVista {
+  // Cada equipo se evalúa por separado: solo cuentan los pendientes de ESTE equipo en ESTA evaluación
+  const pendientes = todos.filter((p) => p.idEvaluacion === t.evaluacion.idEvaluacion && p.idEquipo === t.equipo.idEquipo);
   const pv = pendienteDeTipo(pendientes, 'variables');
   const pe = pendienteDeTipo(pendientes, 'ensayos');
   const pc = pendienteDeTipo(pendientes, 'cabecera');

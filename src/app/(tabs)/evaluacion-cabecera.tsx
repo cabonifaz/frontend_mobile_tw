@@ -42,7 +42,7 @@ import { leerNumero } from '@/utilidades/trabajo';
  *  - Resultado: detalle de la evaluación, resumen del resultado (visible en el presupuesto) y recomendaciones para la próxima intervención.
  * Sin señal se guarda en el teléfono y se envía sola. El servidor valida la etapa al finalizar el equipo.
  */
-export default function PantallaEvaluacionCabecera() {
+function PantallaEvaluacionCabeceraContenido() {
   const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
   return <CabeceraDelEquipo key={`${params.id ?? ''}|${params.equipo ?? ''}`} idEvaluacion={Number(params.id)} idEquipo={Number(params.equipo)} />;
 }
@@ -324,3 +324,12 @@ const estilos = StyleSheet.create({
   agregar: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   agregarTexto: { color: colores.primario, fontWeight: '700', fontSize: 14.5 },
 });
+
+/**
+ * Las pantallas de (tabs) quedan montadas: al abrir otro equipo de la misma evaluación el componente se reutiliza con otros parámetros. La `key` por evaluación y
+ * equipo lo remonta y descarta lo que el técnico tenía a medio editar del equipo anterior (cada equipo se evalúa por separado).
+ */
+export default function PantallaEvaluacionCabecera() {
+  const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
+  return <PantallaEvaluacionCabeceraContenido key={`${params.id ?? ''}|${params.equipo ?? ''}`} />;
+}

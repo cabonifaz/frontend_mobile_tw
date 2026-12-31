@@ -25,7 +25,12 @@ export function useTrabajoEvaluacion(idEvaluacion: number, idEquipo: number) {
     return obtenerTrabajoEvaluacionConRespaldo(token, idUsuario, idEvaluacion, idEquipo);
   }, `${idEvaluacion}|${idEquipo}|${enviadas}`);
 
-  const trabajo = useMemo(() => (consulta.datos ? trabajoEvaluacionConPendientes(consulta.datos.datos, pendientes) : null), [consulta.datos, pendientes]);
+  // `useConsulta` conserva el dato anterior mientras carga otra clave: solo se usa el que es de ESTE equipo de ESTA evaluación (nunca el de otro equipo).
+  const trabajo = useMemo(() => {
+    const d = consulta.datos?.datos;
+    if (!d || d.evaluacion.idEvaluacion !== idEvaluacion || d.equipo.idEquipo !== idEquipo) return null;
+    return trabajoEvaluacionConPendientes(d, pendientes);
+  }, [consulta.datos, pendientes, idEvaluacion, idEquipo]);
 
   const iniciadaSinSenal = acciones.some((a) => a.idEvaluacion === idEvaluacion && a.accion === 'iniciar');
   const finalizadaSinSenal = acciones.some((a) => a.idEvaluacion === idEvaluacion && a.accion === 'finalizar');

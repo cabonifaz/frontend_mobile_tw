@@ -22,7 +22,7 @@ import { equipoListoParaCerrar, etapasConformes, rutaDeEtapaEvaluacion, textoEst
  *    un CIERRE PROVISIONAL que se envía solo al volver la señal.
  *  - Todo lo que se guarda sin señal queda «en el teléfono» y se envía solo (api/colaEvaluacionEquipo.ts).
  */
-export default function PantallaEvaluacionEquipo() {
+function PantallaEvaluacionEquipoContenido() {
   const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
   const idEvaluacion = Number(params.id);
   const idEquipo = Number(params.equipo);
@@ -210,3 +210,12 @@ const estilos = StyleSheet.create({
   etapaDetalle: { fontSize: 12.5, color: colores.textoTenue, marginTop: 2 },
   ayuda: { fontSize: 13, color: colores.textoSecundario, marginTop: 8, textAlign: 'center' },
 });
+
+/**
+ * Las pantallas de (tabs) quedan montadas: al abrir otro equipo de la misma evaluación el componente se reutiliza con otros parámetros. La `key` por evaluación y
+ * equipo lo remonta y descarta lo que el técnico tenía a medio editar del equipo anterior (cada equipo se evalúa por separado).
+ */
+export default function PantallaEvaluacionEquipo() {
+  const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
+  return <PantallaEvaluacionEquipoContenido key={`${params.id ?? ''}|${params.equipo ?? ''}`} />;
+}

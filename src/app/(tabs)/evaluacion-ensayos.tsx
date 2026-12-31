@@ -70,7 +70,7 @@ function desdeServidor(e: EnsayosEvaluacion | null, cap: number | null, posicion
   return { pesaje: pesaje.length ? pesaje : [{ carga: '', indicacion: '' }], grupos };
 }
 
-export default function PantallaEvaluacionEnsayos() {
+function PantallaEvaluacionEnsayosContenido() {
   const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
   return <EnsayosDelEquipo key={`${params.id ?? ''}|${params.equipo ?? ''}`} idEvaluacion={Number(params.id)} idEquipo={Number(params.equipo)} />;
 }
@@ -532,3 +532,12 @@ const estilos = StyleSheet.create({
   finalizarTexto: { color: colores.blanco, fontSize: 18, fontWeight: '700' },
   fab: { position: 'absolute', right: 20, bottom: 18, width: 64, height: 64, borderRadius: 20, backgroundColor: colores.blanco, alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
 });
+
+/**
+ * Las pantallas de (tabs) quedan montadas: al abrir otro equipo de la misma evaluación el componente se reutiliza con otros parámetros. La `key` por evaluación y
+ * equipo lo remonta y descarta lo que el técnico tenía a medio editar del equipo anterior (cada equipo se evalúa por separado).
+ */
+export default function PantallaEvaluacionEnsayos() {
+  const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
+  return <PantallaEvaluacionEnsayosContenido key={`${params.id ?? ''}|${params.equipo ?? ''}`} />;
+}

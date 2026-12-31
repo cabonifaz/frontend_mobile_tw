@@ -18,7 +18,7 @@ import { MAX_PROCEDENCIA, PROCEDENCIA_POR_DEFECTO, leerNumero, textoNumero, vali
  * M18 — Etapa «Variables ambientales» de un equipo de la evaluación. Temperatura (°C) y humedad (%) obligatorias; procedencia con «N.I» por defecto. La fecha y la hora las toma
  * la app. Sin señal se guardan en el teléfono con la hora en que se tomaron y se envían solas (api/colaEvaluacionEquipo.ts). Ensayos y Calibración se habilita al guardarlas.
  */
-export default function PantallaEvaluacionVariables() {
+function PantallaEvaluacionVariablesContenido() {
   const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
   // La pantalla queda montada en la barra: una instancia por equipo para que lo escrito de un equipo no aparezca en otro
   return <VariablesDelEquipo key={`${params.id ?? ''}|${params.equipo ?? ''}`} idEvaluacion={Number(params.id)} idEquipo={Number(params.equipo)} />;
@@ -133,3 +133,12 @@ const estilos = StyleSheet.create({
   metaK: { color: colores.textoSecundario, fontSize: 14 },
   metaV: { color: colores.titulo, fontSize: 18, fontWeight: '800' },
 });
+
+/**
+ * Las pantallas de (tabs) quedan montadas: al abrir otro equipo de la misma evaluación el componente se reutiliza con otros parámetros. La `key` por evaluación y
+ * equipo lo remonta y descarta lo que el técnico tenía a medio editar del equipo anterior (cada equipo se evalúa por separado).
+ */
+export default function PantallaEvaluacionVariables() {
+  const params = useLocalSearchParams<{ id?: string; equipo?: string }>();
+  return <PantallaEvaluacionVariablesContenido key={`${params.id ?? ''}|${params.equipo ?? ''}`} />;
+}
